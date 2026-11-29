@@ -113,7 +113,7 @@ def build_e3_pool(root, variant, *, owner_token):
     if len({r['image_id'] for r in rows})!=len(rows): raise ValueError('duplicate pool IDs')
     fields=sorted(set().union(*(r.keys() for r in rows)))
     out=io.StringIO(newline='');writer=csv.DictWriter(out,fields,lineterminator='\n');writer.writeheader();writer.writerows(rows)
-    target=root/f'pools/E3-{variant}';identity=f'pool:E3-{variant}'
+    target=_inside(root,f'pools/E3-{variant}');identity=f'pool:E3-{variant}'
     value=hashlib.sha256((identity+'\0'+owner_token).encode()).hexdigest()
     with active_writer(target):
         token=claim_writer(target,identity,token=value,resume=(target/'.writer').exists())

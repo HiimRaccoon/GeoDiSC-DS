@@ -45,7 +45,11 @@ def _atomic_checkpoint(path, data):
     import os
     import torch
     temp=path.with_name(path.name+'.staging')
-    with temp.open('wb') as stream:
+    if temp.is_symlink():raise ValueError('checkpoint temporary path cannot be a symlink')
+    descriptor=os.open(temp,os.O_WRONLY|os.O_CREAT|getattr(os,'O_NOFOLLOW',0),0o600)
+    with os.fdopen(descriptor,'wb') as stream:
+        if os.fstat(stream.fileno()).st_nlink!=1:raise ValueError('checkpoint temporary file cannot be linked')
+        stream.truncate(0)
         torch.save(data,stream); stream.flush(); os.fsync(stream.fileno())
     os.replace(temp,path)
 
@@ -141,14 +145,15 @@ def _train_epochs(model, train_loader, validation_loader, groups, loader_generat
         if state['best_state'] is not None:
             _atomic_checkpoint(root/'best_checkpoint.pt', state['best_snapshot'])
     for epoch in range(state['completed_epoch']+1,21):
-        model.train(); examples=0; loss_total=0.0; steps=0
+        model.train(); examples=0; loss_total=0.0; steps=0;anchor_ids=[]
         if mixup_seed is not None:
             from .augmentation.mixup import select_batches, mix_batch
             selected = set(select_batches(count, training_seed=mixup_seed, epoch=epoch))
             mixup_records = []
         for batch_index, batch in enumerate(train_loader):
+            if isinstance(batch,dict):anchor_ids.extend(batch['image_id'])
             if mixup_seed is None:
-                images, labels = batch
+                images, labels = (batch['images'],batch['labels']) if isinstance(batch,dict) else batch
             else:
                 from .images import MEAN, STD
                 eligible = [int(label) for label, kind, original, ntrain in zip(batch['labels'], batch['sample_type'], batch['n_original'], batch['n_train'])
@@ -169,6 +174,8 @@ def _train_epochs(model, train_loader, validation_loader, groups, loader_generat
             state['global_step']+=1; steps+=1; examples+=len(labels); loss_total+=float(loss.detach())*len(labels)
         if steps != count or examples == 0:
             raise ValueError('incomplete training traversal')
+        if anchor_ids and (len(anchor_ids)!=len(train_loader.dataset) or len(set(anchor_ids))!=len(anchor_ids)):
+            raise ValueError('missing or duplicate anchor traversal')
         rng=_rng_state(loader_generator)
         try:
             model.eval(); ys=[]; predictions=[]; val_loss=0.0; val_samples=0
@@ -193,6 +200,9 @@ def _train_epochs(model, train_loader, validation_loader, groups, loader_generat
         state['history'].append({'epoch':epoch,'loss':loss_total/examples,'train_loss':loss_total/examples,
                                  'validation_loss':val_loss/val_samples,'samples':examples,'optimizer_steps':steps,
                                  'lr':state['lr_history'][-1]['lr'],'macro_f1':score,'tail_f1':tail})
+        if anchor_ids:
+            import hashlib,json
+            state['history'][-1]['anchor_permutation_sha256']=hashlib.sha256(json.dumps(anchor_ids,separators=(',', ':')).encode()).hexdigest()
         if mixup_seed is not None:
             state['mixup_history'].append({'epoch':epoch,'selected_batches':sorted(selected),'batches':mixup_records})
         state['completed_epoch']=epoch
@@ -266,7 +276,7 @@ def _train_run(root, run_id, *, owner_token, tuning=None):
         candidate = resolve_tuning(root,strength,seed)
         condition='E1E2'; run_id=f'tuning/E2/{strength}/{seed}'
         descriptor={'run_id':run_id,'condition':condition,**candidate}
-        target=root/'tuning/E2'/f'strength_{strength}'/f'seed_{seed}'
+        target=_inside(root,f'tuning/E2/strength_{strength}/seed_{seed}')
         descriptor_path=None
         descriptor_bytes=(json.dumps(descriptor,sort_keys=True,separators=(',', ':'),allow_nan=False)+'\n').encode()
     descriptor_hash = hashlib.sha256(descriptor_bytes).hexdigest()
@@ -315,6 +325,8 @@ def _train_run(root, run_id, *, owner_token, tuning=None):
     if 'runtime.json' not in runtime_lock['files']:
         raise ValueError('runtime metadata not locked')
     runtime = json.loads((runtime_path.parent/'runtime.json').read_text(encoding='utf-8'))
+    from .deployment import validate_runtime_environment
+    validate_runtime_environment(runtime)
     weights = _inside(root,runtime['weights'])
     model_lock_path = root/'models/efficientnet/lock.json'
     model_lock = verify_lock(model_lock_path,boundary=root)
@@ -335,7 +347,9 @@ def _train_run(root, run_id, *, owner_token, tuning=None):
         try:
             stage = staging_path(target,token)
             complete_temporary(stage/'run_descriptor.json',descriptor_bytes)
-            events = stage/'.execution_events'; events.mkdir(exist_ok=True)
+            events = stage/'.execution_events'
+            if events.is_symlink():raise ValueError('training event directory cannot be linked')
+            events.mkdir(exist_ok=True)
             def event(kind, **details):
                 value = {'event':kind,'timestamp':datetime.now(timezone.utc).isoformat(),**details}
                 content = (json.dumps(value,sort_keys=True,separators=(',', ':'),allow_nan=False)+'\n').encode()

@@ -49,6 +49,7 @@ def official_checkpoint(root,run_id):
     own=target/'checkpoint_lock.json'
     if own.exists():
         lock=verify_lock(own,boundary=root)
+        if lock['identity']!=f'run:{run_id}:{sha256_file(target/"descriptor.json")}':raise ValueError('official checkpoint execution identity mismatch')
         snapshot=target/'run_descriptor.json'
         if snapshot.read_bytes()!=(target/'descriptor.json').read_bytes(): raise ValueError('checkpoint descriptor mismatch')
         deps={r['path']:r['sha256'] for r in descriptor['dependencies'].values()}
@@ -86,6 +87,39 @@ def _predict(model,loader):
 
 
 def evaluate_run(root,run_id,*,owner_token):
+    import os,random,uuid
+    from datetime import datetime,timezone
+    from .artifacts import complete_temporary
+    if not isinstance(owner_token,str) or not owner_token:raise ValueError('owner token required')
+    descriptor,*_=official_checkpoint(root,run_id)
+    root=Path(root).resolve();target=root/f'runs/{descriptor["condition"]}/seed_{descriptor["seed"]}'
+    rng=(random.getstate(),np.random.get_state(),torch.get_rng_state(),torch.cuda.get_rng_state_all() if torch.cuda.is_initialized() else None)
+    try:
+        with active_writer(target):
+            if (target/'evaluation_lock.json').exists():return _evaluate_run(root,run_id,owner_token=owner_token)
+            events=target/'.evaluation_events'
+            if events.is_symlink():raise ValueError('evaluation event directory cannot be linked')
+            events.mkdir(exist_ok=True)
+            history=[json.loads(path.read_text(encoding='utf-8')) for path in events.glob('*.json')]
+            history.sort(key=lambda row:row['sequence'])
+            finalizing=bool(history and history[-1]['event']=='completed')
+            def record(kind,**details):
+                row={'event':kind,'sequence':len(history),'timestamp':datetime.now(timezone.utc).isoformat(),**details}
+                name=uuid.uuid4().hex;temp=events/(name+'.tmp')
+                complete_temporary(temp,encoded(row));os.link(temp,events/(name+'.json'));temp.unlink();history.append(row)
+            if not finalizing:record('resume' if history else 'start')
+            try:
+                return _evaluate_run(root,run_id,owner_token=owner_token,execution_history=history,
+                                     complete_event=None if finalizing else lambda:record('completed'))
+            except BaseException as exc:
+                if not finalizing and (not history or history[-1]['event']!='completed'):record('failure',error_type=type(exc).__name__)
+                raise
+    finally:
+        random.setstate(rng[0]);np.random.set_state(rng[1]);torch.set_rng_state(rng[2])
+        if rng[3] is not None:torch.cuda.set_rng_state_all(rng[3])
+
+
+def _evaluate_run(root,run_id,*,owner_token,execution_history=None,complete_event=None):
     from .classifier import build_classifier
     from .training import _require_classifier_runtime, _rng_state, _restore_rng
     from .training_data import ImageDataset, make_loaders
@@ -108,6 +142,8 @@ def evaluate_run(root,run_id,*,owner_token):
         if name not in data['files']: raise ValueError('evaluation data not locked')
     deps[refs['data']['path']]=refs['data']['sha256']
     runtime_path=_inside(root,refs['runtime']['path']);runtime=json.loads((runtime_path.parent/'runtime.json').read_text())
+    from .deployment import validate_runtime_environment
+    validate_runtime_environment(runtime)
     deps[refs['runtime']['path']]=refs['runtime']['sha256']
     readiness=root/'deployment/data_readiness/lock.json';verify_lock(readiness,boundary=root)
     dataset_root=json.loads((readiness.parent/'V01.json').read_text())['dataset_root']
@@ -137,9 +173,10 @@ def evaluate_run(root,run_id,*,owner_token):
     contents['group_metrics.json']=encoded({split:{name:{**values,
         'evaluated_class_ids':[c for c in groups[name] if metrics['per_class'][c]['evaluable']]} for name,values in metrics['groups'].items()}
         for split,metrics in results.items()})
+    if complete_event is not None:complete_event()
     contents['evaluation_metadata.json']=encoded({'run_id':run_id,'checkpoint_sha256':sha256_file(source.parent/'best_checkpoint.pt'),
         'selected_epoch':best['epoch'],'coverage':coverage,'status':'evaluation_completed','source_lock':source.relative_to(root).as_posix(),
-        'class_groups_sha256':sha256_file(data_path.parent/'class_groups.csv'),'dependencies':deps})
+        'class_groups_sha256':sha256_file(data_path.parent/'class_groups.csv'),'dependencies':deps,'execution_history':execution_history or []})
     # Training metrics.json is mutable until evaluation; training_metrics.json is its frozen authority.
     with active_writer(target):
         mutable=target/'metrics.json'

@@ -1,24 +1,45 @@
 """Recompute locked predictions and aggregate exactly three official seeds."""
 import csv
+import io
 import json
 from pathlib import Path
 import numpy as np
 from .artifacts import publish_records,sha256_file,verify_lock
 from .bindings import CONDITIONS,SEEDS,encoded
 from .evaluation import prediction_exports,csv_bytes,official_checkpoint
-from .metrics import aggregate_seeds,format_aggregate
+from .metrics import aggregate_seeds,format_aggregate,format_percentage
 
 OVERALL=('macro_f1','top1_accuracy','top5_accuracy','weighted_f1','balanced_accuracy')
 
 
+def generation_exposure(root,pool_lock):
+    root=Path(root);result=[];pending=list(pool_lock['dependencies']);seen=set()
+    while pending:
+        dep=pending.pop()
+        if dep in seen or not dep.startswith(('pools/','augmentation/')):continue
+        seen.add(dep);dependency=verify_lock(root/dep,boundary=root);pending.extend(dependency['dependencies'])
+        if 'candidates.jsonl' in dependency['files']:
+            decisions=[json.loads(line) for line in (root/dep).with_name('candidates.jsonl').read_text().splitlines()]
+            result.append({'lock':dep,'attempts':sum(row.get('status') in ('accepted','rejected','blocked') for row in decisions),
+                'accepted':sum(row.get('status')=='accepted' for row in decisions),'rejected':sum(row.get('status')=='rejected' for row in decisions),
+                'shortage':sum(row.get('status')=='shortage' for row in decisions)})
+    return sorted(result,key=lambda row:row['lock'])
+
+
 def report(root,*,owner_token):
-    root=Path(root).resolve();deps={};per_seed=[];values={};support={};class_values={};provenance=[]
+    root=Path(root).resolve();deps={};per_seed=[];values={};support={};class_values={};provenance=[];e1e2_modes=[];strengths=set()
     for condition in CONDITIONS:
         for seed in SEEDS:
             run_id=f'{condition}/{seed}'
             descriptor,source,authority,best,identity=official_checkpoint(root,run_id)
+            if 'strength' in descriptor['dependencies']:
+                selected=root/descriptor['dependencies']['strength']['path'];verify_lock(selected,boundary=root)
+                strengths.add(json.loads(selected.with_name('selected_strength.json').read_text())['selected_strength'])
+            if condition=='E1E2':e1e2_modes.append(source!=authority)
             target=root/f'runs/{condition}/seed_{seed}';path=target/'evaluation_lock.json'
             lock=verify_lock(path,boundary=root);deps[path.relative_to(root).as_posix()]=sha256_file(path)
+            if lock['dependencies'].get(authority.relative_to(root).as_posix())!=sha256_file(authority):
+                raise ValueError('evaluation authority dependency mismatch')
             metadata=json.loads((target/'evaluation_metadata.json').read_text())
             if metadata['run_id']!=run_id or metadata['checkpoint_sha256']!=sha256_file(source.parent/'best_checkpoint.pt'):
                 raise ValueError('evaluation checkpoint identity mismatch')
@@ -51,12 +72,26 @@ def report(root,*,owner_token):
                         key=(condition,split,scope,metric)
                         values.setdefault(key,[]).append({'seed':seed,'value':value})
                         per_seed.append({'condition':condition,'seed':seed,'split':split,'scope':scope,'metric':metric,'value':value,
+                            'support':metrics['support'] if scope=='overall' else metrics['groups'][scope]['support'],
+                            'evaluated_classes':metrics['num_evaluable_classes'] if scope=='overall' else metrics['groups'][scope]['num_evaluable_classes'],
                             'selected_epoch':best['epoch'],'checkpoint_sha256':metadata['checkpoint_sha256'],'source':identity})
                 for c,result in enumerate(metrics['per_class']):
                     for metric in ('f1','recall'):
                         class_values.setdefault((condition,split,c,metric),[]).append({'seed':seed,'value':result[metric]})
             provenance.append({'run_id':run_id,'selected_epoch':best['epoch'],'source_lock':source.relative_to(root).as_posix(),
-                               'evaluation_lock':path.relative_to(root).as_posix(),'dependencies':descriptor['dependencies']})
+                               'evaluation_lock':path.relative_to(root).as_posix(),'dependencies':descriptor['dependencies'],
+                               'evaluation_history':metadata.get('execution_history',[])})
+            if (source.parent/'run_metadata.json').exists():
+                provenance[-1]['training_history']=json.loads((source.parent/'run_metadata.json').read_text()).get('execution_history',[])
+            pool_path=root/descriptor['dependencies']['pool']['path'];pool_lock=verify_lock(pool_path,boundary=root)
+            if 'pool.json' in pool_lock['files']:
+                provenance[-1]['pool_summary']=json.loads((pool_path.parent/'pool.json').read_text())
+            history_path=source.parent/'history.json'
+            if history_path.exists():
+                history=json.loads(history_path.read_text())
+                provenance[-1]['training_exposure']={'epochs':len(history),'committed_samples':sum(row.get('samples',0) for row in history),
+                    'optimizer_steps':sum(row.get('optimizer_steps',0) for row in history)}
+            provenance[-1]['generation_exposure']=generation_exposure(root,pool_lock)
     aggregate=[]
     for (condition,split,scope,metric),records in values.items():
         aggregate.append({'condition':condition,'split':split,'scope':scope,'metric':metric,
@@ -74,11 +109,15 @@ def report(root,*,owner_token):
             for item in aggregate:
                 if item['condition']==condition and item['split']=='test':
                     rows.append({'alias':alias,'condition':condition,'scope':item['scope'],'metric':item['metric'],
+                                 'evaluated_classes':len(support['test']['evaluated_class_ids']) if item['scope']=='overall' else support['test']['groups'][item['scope']]['num_evaluable_classes'],
+                                 'real_support':support['test']['samples'] if item['scope']=='overall' else support['test']['groups'][item['scope']]['support'],
                                  'display_percent':format_aggregate(item)})
         return csv_bytes(rows,list(rows[0]))
     main=comparison([(c,c) for c in ('E0','E1E2','E3-A4')])
     ablation=comparison([('Base','E1E2'),*[(f'A{i}',f'E3-A{i}') for i in range(1,5)]])
-    reused=all((root/f'runs/E1E2/seed_{seed}/official_binding.json').exists() for seed in SEEDS)
+    if len(set(e1e2_modes))!=1:raise ValueError('mixed E1E2 triplet execution modes')
+    reused=all(e1e2_modes)
+    if len(strengths)>1:raise ValueError('official conditions disagree on selected strength')
     text=['# GeoDiSC-DS benchmark report','',
           'RQ1 compares E0 with E1E2. RQ2 compares E1E2 with E3-A4. Overall Macro F1 is the primary metric.',
           'Results retain three seeds and sample standard deviations. Unsupported classes have N/A scores.',
@@ -89,12 +128,46 @@ def report(root,*,owner_token):
     for item in aggregate:
         if item['split']=='test' and item['scope']=='overall' and item['metric']=='macro_f1':
             text.append(f'| {item["condition"]} | {format_aggregate(item)} |')
+    text += ['',f'E1E2 execution mode: {"reused selected triplet" if reused else "fresh three-seed triplet"}.',
+             f'Shared selected strength: {next(iter(strengths)) if strengths else "not supplied by this artifact fixture"}.']
+    def markdown_comparison(title,data):
+        rows=list(csv.DictReader(io.StringIO(data.decode())))
+        text.extend(['',f'## {title}','','| Variant | Scope | Metric | Evaluated classes | Real support | Mean ± sample std (%) |',
+                     '|---|---|---|---:|---:|---|'])
+        text.extend(f'| {r["alias"]} | {r["scope"]} | {r["metric"]} | {r["evaluated_classes"]} | {r["real_support"]} | {r["display_percent"]} |' for r in rows)
+    markdown_comparison('Main comparison: E0, E1E2, E3-A4',main)
+    markdown_comparison('Cumulative ablation: Base, A1, A2, A3, A4',ablation)
+    text += ['','## Per-seed appendix','','| Condition | Seed | Split | Scope | Metric | Value (%) | Epoch | Checkpoint |',
+             '|---|---:|---|---|---|---:|---:|---|']
+    text.extend(f'| {r["condition"]} | {r["seed"]} | {r["split"]} | {r["scope"]} | {r["metric"]} | {format_percentage(r["value"])} | {r["selected_epoch"]} | {r["checkpoint_sha256"]} |' for r in per_seed)
+    text += ['','Per-class F1/Recall, support, groups and singleton flags for all 124 output labels are retained in [per_class_comparison.csv](per_class_comparison.csv).']
     text += ['','## Evidence','', 'See evaluation_support.json, per_seed_metrics.csv, aggregate_metrics.json, main_comparison.csv, ablation_comparison.csv and per_class_comparison.csv.']
+    text += ['','## Real evaluation support','', '| Split | Samples | Evaluated classes |','|---|---:|---:|']
+    for split,value in support.items():text.append(f'| {split} | {value["samples"]} | {len(value["evaluated_class_ids"])} |')
+    text += ['','## Exposure and provenance','',
+             'The aggregate provenance records retain every official dependency, pool summary, committed optimizer/sample counts and available generation attempt ledgers. These diagnostics are not additional classifier metrics.',
+             'Shared initialization/runtime and data hashes are recorded per run. A4 points to the canonical A3 pool; cached reference/mining dependencies remain fixed.',
+             'Geo adaptations follow E3 specification G08: population-statistic condition rescaling, decreasing active time, CFG-combined positive CHW squared distance, native SD1.5 img2img, DINOv3 reference mining and same-class Mixup. This is not a claim of numerical parity with the pinned upstream DiSC-DS implementation.',
+             'Limitations: only supported classes enter macro averages, singleton classes can lack evaluation support, and three-seed sample variability is not a guarantee of geographic generalization.']
     for entry in provenance:
         relative=entry['evaluation_lock'].removesuffix('evaluation_lock.json')
         text.append(f'- {entry["run_id"]}: epoch {entry["selected_epoch"]}; [validation confusion](../{relative}confusion_matrix_val.csv), [test confusion](../{relative}confusion_matrix_test.csv).')
+        for phase,key in (('training','training_history'),('evaluation','evaluation_history')):
+            events=entry.get(key,[])
+            text.append(f'  {phase}: {sum(r["event"]=="failure" for r in events)} failures; {sum(r["event"]=="resume" for r in events)} resume events. Source versions and dependency hashes are retained in aggregate_metrics.json.')
+    text += ['','## Deployment verification history','']
+    inspections=[]
+    for path in sorted((root/'deployment/preflight').rglob('lock.json')):
+        receipt=verify_lock(path,boundary=root)
+        if receipt['identity']=='deployment-preflight':
+            record=json.loads((path.parent/'preflight.json').read_text())
+            inspections.append({'path':path.relative_to(root).as_posix(),'sha256':sha256_file(path),'verification':record['verification']})
+            deps[path.relative_to(root).as_posix()]=sha256_file(path)
+    if inspections:
+        for item in inspections:text.append(f'- [{item["path"]}](../{item["path"]}): '+json.dumps(item['verification'],sort_keys=True))
+    else:text.append('No locked deployment verification report was supplied. Pending V gates are not inferred from classifier scores or local fixture success.')
     contents={'evaluation_support.json':encoded(support),'per_seed_metrics.csv':csv_bytes(per_seed,list(per_seed[0])),
-        'aggregate_metrics.json':encoded({'results':aggregate,'provenance':provenance}),
+        'aggregate_metrics.json':encoded({'results':aggregate,'provenance':provenance,'verification_history':inspections}),
         'main_comparison.csv':main,'ablation_comparison.csv':ablation,
         'per_class_comparison.csv':csv_bytes(per_class,list(per_class[0])), 'final_report.md':('\n'.join(text)+'\n').encode()}
     return publish_records(root,'reports','benchmark-report',contents,deps,owner_token=owner_token,lock_name='report_lock.json')

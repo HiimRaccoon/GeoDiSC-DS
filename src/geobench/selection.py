@@ -85,7 +85,7 @@ def publish_strength_selection(root, references, *, owner_token):
     import hashlib
     import json
     from pathlib import Path
-    from .artifacts import active_writer, claim_writer, staging_path, complete_temporary, publish_lock
+    from .artifacts import _inside,active_writer, claim_writer, staging_path, complete_temporary, publish_lock
     if not isinstance(owner_token,str) or not owner_token:
         raise ValueError('owner token required')
     root = Path(root).resolve()
@@ -94,7 +94,7 @@ def publish_strength_selection(root, references, *, owner_token):
         dependencies = {entry['path']:entry['sha256'] for entry in references}
         if len(dependencies) != 9:
             raise ValueError('nine distinct run locks required')
-        target = root/'tuning/E2/selection'
+        target = _inside(root,'tuning/E2/selection')
         token_value = hashlib.sha256(('selection\0'+owner_token).encode()).hexdigest()
         token = claim_writer(target,'selected-strength',token=token_value,resume=(target/'.writer').exists())
         try:

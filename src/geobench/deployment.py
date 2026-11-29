@@ -7,6 +7,33 @@ from .bindings import encoded
 from .preflight import verify_model_snapshot,inspect_environment
 
 
+def capture_runtime(*,include_device=True):
+    import subprocess,torch
+    package_root=Path(__file__).parent
+    result={'environment':inspect_environment(['torch','torchvision','numpy','Pillow','diffusers','transformers']),
+            'cuda':torch.version.cuda,'cudnn':torch.backends.cudnn.version(),
+            'code_sha256':{path.relative_to(package_root).as_posix():sha256_file(path) for path in sorted(package_root.rglob('*.py'))}}
+    if include_device:
+        cuda=torch.cuda.is_available()
+        observed=subprocess.run(['nvidia-smi','--query-gpu=driver_version','--format=csv,noheader'],capture_output=True,text=True,check=True).stdout if cuda else ''
+        driver='\n'.join(sorted({line.strip() for line in observed.splitlines() if line.strip()})) if cuda else None
+        result.update(device=torch.cuda.get_device_name() if cuda else None,driver_version=driver,
+                      device_memory_bytes=torch.cuda.get_device_properties(0).total_memory if cuda else None)
+    return result
+
+
+def validate_runtime_environment(metadata,*,include_device=True):
+    from .config import validate_configuration,verified_configuration
+    if not isinstance(metadata,dict):raise ValueError('invalid runtime receipt')
+    actual=capture_runtime(include_device=include_device)
+    for key,value in actual.items():
+        if key not in metadata or metadata[key]!=value:raise ValueError(f'locked runtime drift: {key}')
+    saved=validate_configuration(metadata.get('configuration'));current=verified_configuration()
+    if any(saved['sha256'][role]!=current['sha256'][role] for role in ('benchmark','methods')):
+        raise ValueError('locked runtime research configuration drift')
+    return metadata
+
+
 def stage_model(root,role,snapshot,descriptor,*,owner_token,cache_root=None):
     if role not in ('classifier','diffusion','dino') or not isinstance(owner_token,str) or not owner_token:
         raise ValueError('model role and owner token required')
@@ -25,7 +52,7 @@ def stage_model(root,role,snapshot,descriptor,*,owner_token,cache_root=None):
         raise ValueError('classifier receipt requires one verified ImageNet weight file')
     root=Path(root).resolve();folder={'classifier':'efficientnet','diffusion':'sd15','dino':'dino'}[role]
     identity={'classifier':'classifier-weights','diffusion':'sd15-snapshot','dino':'dinov3-snapshot'}[role]
-    target=root/'models'/folder;value=hashlib.sha256((identity+'\0'+owner_token).encode()).hexdigest()
+    target=_inside(root,'models/'+folder);value=hashlib.sha256((identity+'\0'+owner_token).encode()).hexdigest()
     with active_writer(target):
         token=claim_writer(target,identity,token=value,resume=(target/'.writer').exists())
         try:
@@ -68,8 +95,10 @@ def freeze_runtime(root,*,owner_token):
     if not conda_exe:raise ValueError('active Conda executable required for environment export')
     conda=subprocess.run([conda_exe,'list','--explicit'],capture_output=True,text=True,check=True).stdout
     driver=subprocess.run(['nvidia-smi','--query-gpu=driver_version','--format=csv,noheader'],capture_output=True,text=True,check=True).stdout.strip()
+    driver='\n'.join(sorted({line.strip() for line in driver.splitlines() if line.strip()}))
     if not driver:raise ValueError('GPU driver identity unresolved')
     runtime={'configuration':config,'environment':environment,'device':torch.cuda.get_device_name(),
+             'device_memory_bytes':torch.cuda.get_device_properties(0).total_memory,
              'cuda':torch.version.cuda,'cudnn':torch.backends.cudnn.version(),'probe_sha256':sha256_file(probe_path),
              'driver_version':driver,
              'weights':(model_path.parent/metadata['weights']).relative_to(root).as_posix(),'weights_sha256':metadata['weights_sha256'],

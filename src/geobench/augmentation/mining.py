@@ -44,6 +44,11 @@ def _load_dino(snapshot):
     import os
     if not os.environ.get('SLURM_JOB_ID') or not torch.cuda.is_available():
         raise ValueError('DINO extraction requires a Slurm CUDA allocation')
+    torch.use_deterministic_algorithms(True)
+    torch.backends.cuda.matmul.allow_tf32=False
+    torch.backends.cudnn.allow_tf32=False
+    torch.backends.cudnn.benchmark=False
+    torch.backends.cudnn.deterministic=True
     from transformers import AutoImageProcessor, AutoModel
     processor=AutoImageProcessor.from_pretrained(str(snapshot),local_files_only=True)
     model=AutoModel.from_pretrained(str(snapshot),local_files_only=True,torch_dtype=torch.float32).to('cuda').eval()
@@ -51,10 +56,12 @@ def _load_dino(snapshot):
     return model,processor,'cuda'
 
 
-def extract_cls(model,processor,images,device):
+def extract_cls(model,processor,images,device,*,observations=None):
     if torch.is_autocast_enabled('cuda') or torch.is_autocast_enabled('cpu'):raise ValueError('DINO requires autocast OFF')
     inputs=processor(images=images,return_tensors='pt')
     pixels=inputs['pixel_values'].to(device=device,dtype=torch.float32)
+    if pixels.ndim!=4 or pixels.shape[:2]!=(len(images),3) or not torch.isfinite(pixels).all():raise ValueError('invalid official processor output')
+    if observations is not None:observations.append({'pixel_shape':list(pixels.shape),'pixel_dtype':str(pixels.dtype)})
     output=model(pixel_values=pixels).last_hidden_state[:,0,:]
     if output.shape!=(len(images),768) or output.dtype!=torch.float32 or not torch.isfinite(output).all():
         raise ValueError('invalid DINO CLS output')
@@ -93,7 +100,7 @@ def extract_and_mine(root, *, model_lock, owner_token):
             or any(sum(int(r['class_id'])==c for r in rows)!=20 for c in range(124))
             or any(r['sample_type']!='reference' for r in rows)):
         raise ValueError('reference bank must contain 124 classes with 20 references each')
-    target=root/'augmentation/E3/A2/features'
+    target=_inside(root,'augmentation/E3/A2/features')
     dependencies={bank_path.relative_to(root).as_posix():sha256_file(bank_path),model_lock:sha256_file(model_path)}
     feature_path=target/'feature_lock.json'
     if feature_path.exists():
@@ -107,7 +114,7 @@ def extract_and_mine(root, *, model_lock, owner_token):
         model,processor,device=_load_dino(snapshot)
         if model.training or any(p.dtype!=torch.float32 for p in model.parameters() if p.is_floating_point()):
             raise ValueError('DINO must use frozen FP32 eval mode')
-        features=[]
+        features=[];processor_observations=[]
         with torch.inference_mode():
             for start in range(0,len(rows),32):
                 images=[]
@@ -116,9 +123,11 @@ def extract_and_mine(root, *, model_lock, owner_token):
                     if sha256_file(path)!=row['sha256'] or decoded_pixel_sha256(path)!=row['decoded_pixel_sha256']:
                         raise ValueError('reference image content mismatch')
                     images.append(decode(path))
-                output=extract_cls(model,processor,images,device)
+                output=extract_cls(model,processor,images,device,observations=processor_observations)
                 features.append(output.cpu())
         result=mine_confusers(torch.cat(features),[int(r['class_id']) for r in rows])
+        from ..deployment import capture_runtime
+        execution_runtime=capture_runtime()
         value=hashlib.sha256(('features\0'+owner_token).encode()).hexdigest()
         with active_writer(target):
             token=claim_writer(target,'reference-features',token=value,resume=(target/'.writer').exists())
@@ -127,14 +136,15 @@ def extract_and_mine(root, *, model_lock, owner_token):
                 for name,key in (('embeddings.npy','embeddings'),('centroids.npy','centroids'),('similarities.npy','similarities')):
                     out=io.BytesIO();np.save(out,result[key].numpy().astype(np.float32),allow_pickle=False)
                     complete_temporary(stage/name,out.getvalue())
-                index={'class_ids':result['class_ids'],'confusers':result['confusers'],'model':metadata,'rows':[
+                index={'class_ids':result['class_ids'],'confusers':result['confusers'],'model':metadata,
+                       'processor_observations':processor_observations,'execution_runtime':execution_runtime,'rows':[
                     {'row':i,'image_id':r['image_id'],'class_id':int(r['class_id']),'sha256':r['sha256']} for i,r in enumerate(rows)]}
                 complete_temporary(stage/'feature_index.json',(json.dumps(index,sort_keys=True)+'\n').encode())
                 feature_path=publish_lock(target,{'identity':'reference-features','files':['embeddings.npy','centroids.npy','similarities.npy','feature_index.json'],
                     'dependencies':dependencies,'artifact_root':root,'claim':token,'lock_name':'feature_lock.json'})
             finally:
                 token.close()
-    target=root/'augmentation/E3/A2'
+    target=_inside(root,'augmentation/E3/A2')
     value=hashlib.sha256(('mining\0'+owner_token).encode()).hexdigest()
     with active_writer(target):
         token=claim_writer(target,'mining',token=value,resume=(target/'.writer').exists())

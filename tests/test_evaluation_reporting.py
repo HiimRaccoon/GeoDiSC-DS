@@ -9,6 +9,24 @@ def classes():
     return [{'class_id':str(c),'class_name':str(c),'group':'extreme-tail','n_original':'2','n_train':'1','singleton':'false'} for c in range(124)]
 
 
+def test_generation_exposure_follows_selected_pool_edges_without_unselected_candidates(tmp_path):
+    from geobench.artifacts import publish_records,sha256_file,verify_lock
+    from geobench.reporting import generation_exposure
+    def lock(path,files,deps=None):
+        result=publish_records(tmp_path,path,path,files,deps or {},owner_token='fixture')
+        return {result.relative_to(tmp_path).as_posix():sha256_file(result)}
+    e1=lock('augmentation/E1',{'candidates.jsonl':b'{"status":"rejected"}\n{"status":"accepted"}\n'})
+    p1=lock('pools/E1',{'record.json':b'{}'},e1)
+    e2=lock('augmentation/E2/selected',{'candidates.jsonl':b'{"status":"accepted"}\n'})
+    p2=lock('pools/E2/selected',{'record.json':b'{}'},e2)
+    unused=lock('augmentation/E2/unselected',{'candidates.jsonl':b'{"status":"rejected"}\n'})
+    selection=lock('tuning/selection',{'record.json':b'{}'},unused)
+    pool=lock('pools/official',{'record.json':b'{}'},{**p1,**p2,**selection})
+    result=generation_exposure(tmp_path,verify_lock(tmp_path/next(iter(pool)),boundary=tmp_path))
+    assert {r['lock'] for r in result}==set(e1)|set(e2)
+    assert sum(r['accepted'] for r in result)==2 and sum(r['rejected'] for r in result)==1
+
+
 def test_raw_exports_recompute_rankings_and_full_confusion():
     rows=[{'image_id':'a','relative_path':'a.png','class_id':'0'},{'image_id':'b','relative_path':'b.png','class_id':'1'}]
     scores=torch.zeros(2,124); scores[1,1]=.123456789
@@ -27,7 +45,7 @@ def test_raw_exports_recompute_rankings_and_full_confusion():
     with pytest.raises(ValueError): prediction_exports(rows,scores,{},classes())
 
 
-@pytest.mark.parametrize('corruption',['wrong-label','row-map','missing-seed'])
+@pytest.mark.parametrize('corruption',['wrong-label','row-map','missing-seed','authority-edge'])
 def test_complete_reporting_recomputes_eighteen_locks_and_aliases(tmp_path,monkeypatch,corruption):
     from geobench.artifacts import publish_records,sha256_file,verify_lock
     from geobench.bindings import encoded,CONDITIONS,SEEDS
@@ -41,7 +59,7 @@ def test_complete_reporting_recomputes_eighteen_locks_and_aliases(tmp_path,monke
         'class_groups.csv':csv_bytes(class_rows,list(class_rows[0]))},{},owner_token='fixture')
     source=publish_records(tmp_path,'source','run',{'best_checkpoint.pt':b'checkpoint'},{},owner_token='fixture')
     def checkpoint(root,run_id):
-        return {'dependencies':{'data':{'path':'splits/lock.json'}}},source,source,{'epoch':1},'run'
+        return {'dependencies':{'data':{'path':'splits/lock.json'},'pool':{'path':'source/lock.json'}}},source,source,{'epoch':1},'run'
     monkeypatch.setattr(reporting,'official_checkpoint',checkpoint)
     for condition in CONDITIONS:
         for seed in SEEDS:
@@ -58,10 +76,16 @@ def test_complete_reporting_recomputes_eighteen_locks_and_aliases(tmp_path,monke
     assert {r['condition'] for r in main}=={'E0','E1E2','E3-A4'}
     assert {r['condition'] for r in ablation if r['alias']=='Base'}=={'E1E2'}
     assert all(r['display_percent']=='100.00 ± 0.00' for r in main if r['scope']=='overall' and r['metric']=='macro_f1')
+    assert all('evaluated_classes' in r and 'real_support' in r for r in main)
+    report_text=(lock.parent/'final_report.md').read_text(encoding='utf-8')
+    assert all(title in report_text for title in ('Cumulative ablation','Per-seed appendix','Deployment verification history','No locked deployment verification report','Geo adaptations follow E3 specification G08'))
     assert reporting.report(tmp_path,owner_token='fixture')==lock
     target=tmp_path/'runs/E0/seed_42'
     if corruption=='missing-seed':
         (target/'evaluation_lock.json').unlink()
+    elif corruption=='authority-edge':
+        path=target/'evaluation_lock.json';record=json.loads(path.read_text())
+        record['dependencies'].pop('source/lock.json');path.write_text(json.dumps(record))
     else:
         path=target/'predictions_test.csv'
         predictions=list(csv.DictReader(io.StringIO(path.read_text())))

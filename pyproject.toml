@@ -10,6 +10,7 @@ dependencies = ["numpy", "Pillow", "torch", "torchvision"]
 
 [project.optional-dependencies]
 test = ["pytest"]
+models = ["diffusers", "transformers", "accelerate", "safetensors"]
 
 [project.scripts]
 geobench = "geobench.cli:main"

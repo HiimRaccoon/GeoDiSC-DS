@@ -30,7 +30,7 @@ def prepare_run(root, run_id, *, owner_token):
     if condition in ('E3-A2','E3-A3','E3-A4'): paths['mining']='augmentation/E3/A2/mining_lock.json'
     refs={role:reference(root,path) for role,path in paths.items()}
     descriptor={'run_id':run_id,'condition':condition,'seed':seed,'dependencies':refs}
-    target=root/f'runs/{condition}/seed_{seed}'
+    target=_inside(root,f'runs/{condition}/seed_{seed}')
     # resolve_run is the authority; a mismatched existing descriptor is never replaced.
     with active_writer(target):
         complete_temporary(target/'descriptor.json',encoded(descriptor))
@@ -80,6 +80,11 @@ def freeze_selected_pool(root, *, owner_token):
 
 def bind_selected_runs(root, *, owner_token):
     """Verify and promote all three selected executions without copying weights."""
+    with active_writer(_inside(Path(root).resolve(),'runs/E1E2')):
+        return _bind_selected_runs(root,owner_token=owner_token)
+
+
+def _bind_selected_runs(root, *, owner_token):
     import torch
     from .config import resolve_run
     from .selection import select_strength_from_locks
@@ -125,10 +130,16 @@ def bind_selected_runs(root, *, owner_token):
 
 
 def plan_fresh_e1e2(root,reason,*,owner_token):
+    with active_writer(_inside(Path(root).resolve(),'runs/E1E2')):
+        return _plan_fresh_e1e2(root,reason,owner_token=owner_token)
+
+
+def _plan_fresh_e1e2(root,reason,*,owner_token):
     from .config import resolve_run
     root=Path(root).resolve()
     if not isinstance(reason,str) or not reason.strip():raise ValueError('fresh-triplet reason required')
-    if (root/'runs/E1E2/lock.json').exists():raise ValueError('reused triplet already frozen')
+    if (root/'runs/E1E2/lock.json').exists() or any((root/f'runs/E1E2/seed_{seed}/official_binding.json').exists() for seed in SEEDS):
+        raise ValueError('reused triplet already frozen or publication incomplete')
     descriptors=[resolve_run(root,f'E1E2/{seed}') for seed in SEEDS]
     deps={ref['path']:ref['sha256'] for descriptor in descriptors for ref in descriptor['dependencies'].values()}
     return publish_records(root,'runs/E1E2/plan','fresh-triplet:E1E2',

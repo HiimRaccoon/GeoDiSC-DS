@@ -10,7 +10,7 @@
 
 **Spec:** [Master Markdown](GeoLocation_Benchmark__E0_E1E2_E3_Implementation_Ready.md), [Common v1.3](specs/00_common.md), [E0 v1.1](specs/01_E0_original.md), [E1E2 v1.2](specs/02_E1E2_hybrid_baseline.md), [E3 v1.1](specs/03_E3_geodisc_ds.md), [Evaluation v1.1](specs/04_evaluation.md).
 
-**Status:** Code-first implementation is underway; `tasks.md` is the current evidence ledger. Separate milestones are: (1) implementation complete when T01–T11 production code and local tests pass, (2) deployment verified when actual UIT evidence and runtime checks pass, and (3) scientific execution complete after approved official runs, evaluation and reporting locks. A pending UIT check does not block coding or fixture tests.
+**Status:** T01–T11 local implementation is complete; `tasks.md` records the 219-test regression evidence and the still-pending actual deployment/scientific gates. Separate milestones are: (1) implementation complete when T01–T11 production code and local tests pass, (2) deployment verified when actual UIT evidence and runtime checks pass, and (3) scientific execution complete after approved official runs, evaluation and reporting locks. A pending UIT check does not block coding or fixture tests.
 
 ## Global Constraints
 
@@ -278,6 +278,21 @@ Với verified reuse: **24 unique full classifier executions = 9 search + 3 E0 +
 ## 6. Implementation phases và tasks
 
 Mỗi task thực hiện vòng nhỏ: ghi fixture/assertions → thấy failure đúng nguyên nhân → implement trong files đã nêu → chạy relevant checks → review diff và commit nếu có Git. Không tạo empty test chỉ mirror implementation. Các commands ở đây là **planned checks**, chưa chạy trong task lập plan.
+
+The detailed steps below retain the implementation procedure; their historical checkboxes are not the execution ledger. Current completion and test evidence are recorded by T ID in `tasks.md`. The implemented dependencies and local acceptance paths are:
+
+| Task | Production dependency and local acceptance path | Actual deployment evidence kept separate |
+|---|---|---|
+| T04 | Config/data contracts → private-site inspection, model staging, scoped readiness, prompt audits and shared-provider probes; deployment/preflight/probe tests | Site/storage/model access, tokenizer audit, measured GPU profiles and Slurm smoke |
+| T05 | Data/E0/E1/model locks → one immutable generation runtime → E2 strengths and hybrid pools; source/noise pairing, retry/replay and holdout fixtures | Actual SD1.5 compatibility, GPU resources and complete scientific quotas |
+| T06 | Model/discarded-probe runtime → shared initializations → manifest loaders → shared trainer/checkpoint/export; interruption/resume and full A4 fixture | Actual GPU determinism, throughput and measured epoch/checkpoint grace |
+| T07 | Shared T05 sampler → CADS/CCFG/Geo equations, independent streams and strict diagnostics; numerical/sampler tests | Actual model/token/numerical observations; no upstream parity claim |
+| T08 | Selected E2 → separate CADS bank → pinned DINO extraction/mining for A2/A3; A1 needs bank hashes only; A4 reuses A3 with pre-normalization Mixup | Actual reference/feature artifacts, DINO access and device compatibility |
+| T09 | Nine shared-trainer runs → selected strength → whole-triplet reuse or fresh-triplet decision → 18 official descriptors; binding/tuning tests | Actual complete runs and selected-pool evidence before official use |
+| T10 | Frozen descriptors/file inputs and output-lock contracts → immutable arrays → resource/readiness validation, submission ledger and signal-forwarding supervisor; mocked scheduler and individual shell checks | Actual scheduler flags, signals, requeue, atomic storage semantics and JobIDs |
+| T11 | Eligible frozen official checkpoint → real-split inference/raw exports → coverage/recomputation → 18-run reports; evaluation/reporting integration tests | Actual predictions/results; scientific benchmark completion is not inferred from fixtures |
+
+Bootstrap probe submission does not depend on the measurements it will produce. Scientific jobs require separate approval; training jobs additionally require measured epoch/checkpoint signal grace. No pending deployment measurement blocks independent local implementation.
 
 ### Task 1 — Config, artifact identity và bootstrap
 

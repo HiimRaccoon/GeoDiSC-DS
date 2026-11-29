@@ -79,7 +79,7 @@ def test_locked_inputs_enforce_real_train_membership_and_validation(tmp_path):
         'dependencies': {'splits/lock.json': sha256_file(data)}, 'artifact_root': root,
         'claim': token, 'lock_name': 'pool_lock.json'})
     train, val = load_locked_datasets(root, dataset, data, pool)
-    assert len(train) == len(val) == 1 and train[0][1] == val[0][1] == 7
+    assert len(train) == len(val) == 1 and train[0]['labels'] == val[0][1] == 7
     (data.parent / 'val.csv').write_text('tampered')
     with pytest.raises(ValueError):
         load_locked_datasets(root, dataset, data, pool)

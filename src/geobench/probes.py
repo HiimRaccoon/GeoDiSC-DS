@@ -28,8 +28,10 @@ def run_probe(root,role,*,owner_token):
     dataset_root=Path(json.loads((readiness.parent/'V01.json').read_text())['dataset_root'])
     with (data_path.parent/'train.csv').open(encoding='utf-8',newline='') as stream:rows=list(csv.DictReader(stream))
     with (data_path.parent/'class_groups.csv').open(encoding='utf-8',newline='') as stream:groups=list(csv.DictReader(stream))
-    torch.cuda.reset_peak_memory_stats();torch.cuda.synchronize();started=time.perf_counter()
-    observations=[];model=None
+    observations=[];model=None;measured_examples=0
+    def begin_measurement():
+        torch.cuda.synchronize();torch.cuda.reset_peak_memory_stats()
+        return time.perf_counter()
     if role=='classifier':
         from .classifier import build_classifier
         from .training import _require_classifier_runtime,build_optimizer,classifier_update
@@ -46,8 +48,8 @@ def run_probe(root,role,*,owner_token):
         model=build_classifier(weights,metadata['weights_sha256'],seed=42).to('cuda').train()
         optimizer=build_optimizer(model)
         dataset=ImageDataset(rows[:129],dataset_root,root)
-        loader,_,_=make_loaders(dataset,dataset,seed=42)
-        for images,labels in loader:
+        loader,eval_loader,_=make_loaders(dataset,dataset,seed=42)
+        def update(images,labels):
             # Exercise the same A4 hook with disposable probe pixels and stable IDs.
             raw=(images*images.new_tensor(STD)[None,:,None,None]+images.new_tensor(MEAN)[None,:,None,None]).clamp(0,1)
             batch={'images':raw,'labels':labels,'image_id':[f'probe-{i}' for i in range(len(labels))],
@@ -55,10 +57,18 @@ def run_probe(root,role,*,owner_token):
             pools={int(c):{'images':raw[labels==c],'ids':[f'partner-{i}' for i in range(int((labels==c).sum()))]} for c in labels.unique()}
             mixed,_=mix_batch(batch,{'selected':True,'batch_index':0,'training_seed':42,'epoch':1,'real_pool':pools})
             normalized=(mixed['images']-raw.new_tensor(MEAN)[None,:,None,None])/raw.new_tensor(STD)[None,:,None,None]
-            loss=classifier_update(model,optimizer,normalized.to('cuda'),labels.to('cuda'))
-            observations.append({'batch':len(labels),'loss':float(loss)})
+            return classifier_update(model,optimizer,normalized.to('cuda'),labels.to('cuda'))
+        warm_images,warm_labels=next(iter(loader));update(warm_images,warm_labels)
+        del warm_images,warm_labels
+        started=begin_measurement()
+        for images,labels in loader:
+            loss=update(images,labels);measured_examples+=len(labels)
+            observations.append({'phase':'training','batch':len(labels),'loss':float(loss)})
         model.eval()
-        with torch.inference_mode():model(images.to('cuda'))
+        with torch.inference_mode():
+            for images,labels in eval_loader:
+                logits=model(images.to('cuda'));measured_examples+=len(labels)
+                observations.append({'phase':'inference','batch':len(labels),'shape':list(logits.shape)})
     else:
         from .preflight import verify_model_snapshot
         if 'model.json' not in model_lock['files']:raise ValueError('model metadata required')
@@ -81,22 +91,30 @@ def run_probe(root,role,*,owner_token):
             if len(images)!=33:raise ValueError('DINO probe requires 33 sources')
             with torch.inference_mode():
                 extract_cls(model,processor,images[:32],device) # warmup is discarded
+                started=begin_measurement()
                 for batch in (images[:32],images[32:]):
-                    value=extract_cls(model,processor,batch,device)
-                    observations.append({'shape':list(value.shape)})
+                    processor_observations=[]
+                    value=extract_cls(model,processor,batch,device,observations=processor_observations)
+                    measured_examples+=len(batch)
+                    observations.append({'shape':list(value.shape),'processor':processor_observations})
         else:
             from .augmentation.diffusion import _load_runtime,generate_image
             runtime=_load_runtime(snapshot)
             if len(groups)<2 or not images:raise ValueError('diffusion probe requires two classes')
+            generate_image(images[0],groups[0]['class_name'],.5,**runtime,vae_seed=42,latent_seed=123,
+                variant='A2',confuser_country=groups[1]['class_name'],role='final',class_id=int(groups[0]['class_id']),slot=0,attempt=0)
+            started=begin_measurement()
             for strength in (.25,.35,.5):
                 value,info=generate_image(images[0],groups[0]['class_name'],strength,**runtime,vae_seed=42,latent_seed=123,
                     variant='A2',confuser_country=groups[1]['class_name'],role='final',class_id=int(groups[0]['class_id']),slot=0,attempt=0)
                 observations.append({'strength':strength,'shape':list(value.shape),'active_steps':info['active_steps']})
+                measured_examples+=1
     torch.cuda.synchronize()
-    result={'role':role,'status':'observed','job_id':os.environ['SLURM_JOB_ID'],'seconds':time.perf_counter()-started,
+    elapsed=time.perf_counter()-started
+    result={'role':role,'status':'observed','job_id':os.environ['SLURM_JOB_ID'],'seconds':elapsed,
             'max_memory_bytes':torch.cuda.max_memory_allocated(),'device':torch.cuda.get_device_name(),
             'torch_version':torch.__version__,'configuration_sha256':verified_configuration()['sha256'],'observations':observations,
-            'state_discarded':True}
+            'state_discarded':True,'warmup_discarded':True,'measured_examples':measured_examples,'examples_per_second':measured_examples/elapsed}
     del model
     torch.cuda.empty_cache()
     dependencies={path.relative_to(root).as_posix():sha256_file(path) for path in (input_path,model_path,data_path,readiness)}

@@ -103,11 +103,41 @@ def test_scoped_conformance_receipts_open_only_verified_role(tmp_path):
     assert result['roles']['classifier'] and not result['roles']['diffusion'] and not result['roles']['dino']
 
 
+def test_tokenizer_audit_persists_geo_overflow_without_blocking_base(tmp_path,monkeypatch):
+    import sys,types
+    from geobench.artifacts import publish_records,verify_lock
+    from geobench.preflight import audit_model_prompts
+    from geobench.config import METHODS
+    publish_records(tmp_path,'models/sd15','sd15-snapshot',{'model.json':json.dumps({'family':'stable-diffusion-v1-5',
+        'repository':'fixture/sd15','revision':'a'*40,'snapshot':'snapshot'}).encode(),
+        'snapshot/tokenizer/tokenizer_config.json':b'{}'},{},owner_token='fixture')
+    publish_records(tmp_path,'splits','common-data:fixture',{'class_groups.csv':b'class_name\nx\n'},{},owner_token='fixture')
+    class Tokenizer:
+        def __call__(self,text,**kwargs):
+            return {'input_ids':list(range(80 if text.startswith(('Realistic','illustration')) else 3))}
+    module=types.ModuleType('transformers')
+    module.CLIPTokenizer=type('Loader',(),{'from_pretrained':staticmethod(lambda *args,**kwargs:Tokenizer())})
+    monkeypatch.setitem(sys.modules,'transformers',module)
+    path=audit_model_prompts(tmp_path,'models/sd15/lock.json',owner_token='fixture')
+    assert verify_lock(path,boundary=tmp_path)['identity']=='prompt-audit'
+    record=json.loads((path.parent/'audit.json').read_text())
+    assert record['overflow_roles']==['geo'] and record['templates']['geo']==METHODS['geo']
+    assert any(r['count']==80 and len(r['token_ids'])==80 for r in record['records'])
+
+
 def test_preflight_cli_is_available_and_requires_owner(tmp_path, monkeypatch):
     from geobench.cli import main
     monkeypatch.delenv('GEOBENCH_OWNER_TOKEN', raising=False)
     with pytest.raises(ValueError):
         main(['preflight','--root',str(tmp_path)])
+
+
+def test_preflight_cli_rejects_duplicate_json_profile_fields(tmp_path,monkeypatch):
+    from geobench.cli import main
+    profile=tmp_path/'profile.json';profile.write_text('{"memory":"64G","memory":"32G"}')
+    monkeypatch.setenv('GEOBENCH_OWNER_TOKEN','fixture')
+    with pytest.raises(ValueError,match='duplicate JSON key'):
+        main(['preflight','--root',str(tmp_path/'root'),'--profile',str(profile)])
 
 
 def test_role_gates_require_verified_lock_evidence(tmp_path):

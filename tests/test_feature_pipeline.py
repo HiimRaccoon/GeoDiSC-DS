@@ -36,6 +36,8 @@ def test_full_reference_extraction_and_cached_mining(tmp_path,monkeypatch):
     features=result.parent/'features'
     assert np.load(features/'embeddings.npy',allow_pickle=False).shape==(2480,768)
     assert np.load(features/'centroids.npy',allow_pickle=False).shape==(124,768)
+    index=json.loads((features/'feature_index.json').read_text())
+    assert index['execution_runtime']['code_sha256'] and index['execution_runtime']['environment']['packages']['torch']['version']
     mapping=json.loads((result.parent/'confusers.json').read_text())
     assert mapping['0']==1 and mapping['1']==0
     assert extract_and_mine(tmp_path,model_lock=model.relative_to(tmp_path).as_posix(),owner_token='fixture')==result

@@ -3,7 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from .artifacts import active_writer, claim_writer, complete_temporary, publish_lock, sha256_file, staging_path, verify_lock
+from .artifacts import _inside,active_writer, claim_writer, complete_temporary, publish_lock, sha256_file, staging_path, verify_lock
 
 STRENGTHS = (.25, .35, .5)
 SEEDS = (42, 123, 2026)
@@ -44,7 +44,7 @@ def prepare_tuning(root, *, owner_token):
     protocol={'strengths':list(STRENGTHS),'seeds':list(SEEDS),'selection':'mean_tail_f1_at_overall_best',
               'tie_break':'smallest_strength','runs':runs}
     dependencies={ref['path']:ref['sha256'] for ref in all_refs}
-    target=root/'tuning/E2'
+    target=_inside(root,'tuning/E2')
     token_value=hashlib.sha256(('tuning-protocol\0'+owner_token).encode()).hexdigest()
     with active_writer(target):
         token=claim_writer(target,'tuning-protocol:E2',token=token_value,resume=(target/'.writer').exists())

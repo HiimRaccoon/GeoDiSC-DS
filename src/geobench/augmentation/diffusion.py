@@ -102,7 +102,10 @@ def generate_image(image, country, strength, *, vae, unet, tokenizer, text_encod
                         'baseline':baseline, 'role':role, 'class_id':class_id, 'slot':slot, 'attempt':attempt, 'variant':variant})
                 except TechnicalRejection as exc:
                     exc.guidance=guidance+[{'step':index,'N':len(timesteps),'t_sched':int(timestep),'status':'rejected',
-                        'reason':str(exc),'gamma':None,'d_pos':None,'d_neg':None,'w_pos':None,'w_neg':None}]
+                        'scheduler_update_index':None,'t_norm':None,'reason':str(exc),'gamma':None,
+                        'positive_noise_seed':None,'confuser_noise_seed':None,'baseline_type':'artifact_negative' if variant=='A3' else 'empty',
+                        'positive_statistics':None,'confuser_statistics':None,'baseline_norm':None,'positive_prediction_norm':None,
+                        'confuser_prediction_norm':None,'temperature':None,'alpha':None,'d_pos':None,'d_neg':None,'w_pos':None,'w_neg':None}]
                     raise
                 diagnostic.update({'step':index,'N':len(timesteps),'t_sched':int(timestep),'scheduler_update_index':index,
                                    'status':'valid','reason':None})
@@ -130,9 +133,13 @@ def _load_runtime(snapshot):
     torch.backends.cudnn.benchmark=False
     torch.backends.cudnn.deterministic=True
     from diffusers import StableDiffusionImg2ImgPipeline
+    from diffusers.models.attention_processor import AttnProcessor
     pipeline = StableDiffusionImg2ImgPipeline.from_pretrained(
         str(snapshot), local_files_only=True, torch_dtype=torch.float32, safety_checker=None)
     pipeline = pipeline.to('cuda')
+    pipeline.unet.set_attn_processor(AttnProcessor())
+    pipeline.vae.set_attn_processor(AttnProcessor())
+    pipeline.vae.disable_slicing();pipeline.vae.disable_tiling()
     pipeline.vae.eval(); pipeline.unet.eval(); pipeline.text_encoder.eval()
     scheduler = build_scheduler(pipeline.scheduler.config)
     return {'vae':pipeline.vae, 'unet':pipeline.unet, 'tokenizer':pipeline.tokenizer,
@@ -150,7 +157,7 @@ def generate_pool(root, descriptor, *, owner_token, _e3=None):
     from pathlib import Path
     import numpy as np
     from PIL import Image
-    from ..artifacts import _inside, active_writer, claim_writer, complete_temporary, publish_lock, sha256_file, staging_path, verify_lock
+    from ..artifacts import _inside, active_writer, claim_writer, complete_temporary, publish_lock, publish_records, sha256_file, staging_path, verify_lock
     from ..images import decode, decoded_pixel_sha256
     from ..preflight import audit_prompts
     from .jobs import seed_for, source_for_slot, validate_training_groups, validate_shared_research
@@ -211,16 +218,26 @@ def generate_pool(root, descriptor, *, owner_token, _e3=None):
             raise ValueError('training source hash mismatch')
     configuration=validate_shared_research(root, data_lock)
     runtime=_load_runtime(snapshot)
+    from ..deployment import capture_runtime
+    shared_policy={'configuration':configuration,'model_sha256':descriptor['model_sha256'],'generator_identity':e2_policy(),
+                   'execution_runtime':capture_runtime()}
+    shared_lock=publish_records(root,'runtime/generation','shared-generation-runtime',
+        {'runtime.json':(json.dumps(shared_policy,sort_keys=True,separators=(',', ':'),allow_nan=False)+'\n').encode()},
+        {'splits/lock.json':sha256_file(data_lock),'pools/E0/pool_lock.json':sha256_file(e0_lock),
+         'pools/E1/pool_lock.json':sha256_file(e1_lock),descriptor['model_lock']:descriptor['model_sha256']},owner_token=owner_token)
     prompts={'base':['',*[BASE_PROMPT.format(country_name=group['class_name']) for group in groups]]}
     if variant == 'A3':
         from ..config import METHODS
         prompts['geo']=[METHODS['geo']['negative_prompt'],*[METHODS['geo']['prompt'].format(country_name=g['class_name']) for g in groups]]
     audit=audit_prompts(runtime['tokenizer'],prompts)
     if audit['overflow_roles']:
-        raise ValueError('base prompt exceeds tokenizer context')
+        evidence=(json.dumps({'variant':variant,'model_sha256':descriptor['model_sha256'],'audit':audit},sort_keys=True,allow_nan=False)+'\n').encode()
+        report=publish_records(root,'deployment/prompt_audits/'+hashlib.sha256(evidence).hexdigest(),'prompt-overflow',
+            {'audit.json':evidence},{descriptor['model_lock']:descriptor['model_sha256'],'splits/lock.json':sha256_file(data_lock)},owner_token=owner_token)
+        raise ValueError(f'prompt exceeds tokenizer context; overflow report: {report}')
     tag=strength.__str__()
     prefix = f'augmentation/E2/strength_{tag}' if _e3 is None else _e3['prefix']
-    target=root/prefix
+    target=_inside(root,prefix)
     generation_identity = 'e2-generation:'+tag if _e3 is None else _e3['identity']
     token_value=hashlib.sha256(('e2:'+tag+'\0'+owner_token).encode()).hexdigest()
     if _e3 is not None and variant=='A2':
@@ -279,7 +296,7 @@ def generate_pool(root, descriptor, *, owner_token, _e3=None):
                             status, reason = prior.get('status'), prior.get('reason')
                             technical = {'invalid_vae_latents','invalid_vae_output','nonfinite_diffusion_prediction',
                                          'nonfinite_pixels','geometry_mismatch','pixel_range','nonfinite_condition','invalid_condition_std',
-                                         'nonfinite_rescaled_condition','nonfinite_guidance_distance','nonfinite_guidance_output','nonfinite_guidance_result'}
+                                         'nonfinite_rescaled_condition','nonfinite_guidance_norm','nonfinite_guidance_distance','nonfinite_guidance_prediction','nonfinite_guidance_output','nonfinite_guidance_result'}
                             if status == 'rejected' and reason in technical and 'output_id' not in prior:
                                 record(prior)
                                 continue
@@ -358,13 +375,18 @@ def generate_pool(root, descriptor, *, owner_token, _e3=None):
             complete_temporary(stage/'manifest.csv',output.getvalue().encode())
             outputs=['config.json','token_audit.json','candidates.jsonl','manifest.csv']+[r['relative_path'].removeprefix(prefix+'/') for r in rows]
             dependencies={'splits/lock.json':sha256_file(data_lock),'pools/E0/pool_lock.json':sha256_file(e0_lock),
-                          'pools/E1/pool_lock.json':sha256_file(e1_lock),descriptor['model_lock']:descriptor['model_sha256']}
+                          'pools/E1/pool_lock.json':sha256_file(e1_lock),descriptor['model_lock']:descriptor['model_sha256'],
+                          shared_lock.relative_to(root).as_posix():sha256_file(shared_lock)}
             if _e3 is not None:
                 dependencies.update(_e3['dependencies'])
                 diagnostics=[]
                 for event in events:
+                    job_keys=('method','strength','class_id','class_name','slot','attempt','source_id','source_sha256',
+                              'source_pixel_sha256','vae_seed','latent_seed','config_sha256')
+                    job_id=hashlib.sha256(json.dumps({key:event[key] for key in job_keys if key in event},sort_keys=True,separators=(',', ':')).encode()).hexdigest()
                     for step, detail in enumerate(event.get('provenance',{}).get('guidance',[])):
-                        diagnostics.append({**{key:event[key] for key in ('class_id','slot','attempt')},'variant':variant,'role':_e3['role'],'step':step,**detail})
+                        diagnostics.append({**{key:event[key] for key in ('class_id','slot','attempt')},'job_id':job_id,
+                            'variant':variant,'role':_e3['role'],'step':step,**detail})
                 complete_temporary(stage/'guidance.jsonl',b''.join((json.dumps(row,sort_keys=True,allow_nan=False)+'\n').encode() for row in diagnostics))
                 outputs.append('guidance.jsonl')
             generated=publish_lock(target,{'identity':generation_identity,'files':outputs,'dependencies':dependencies,'artifact_root':root,'claim':token,
@@ -373,7 +395,7 @@ def generate_pool(root, descriptor, *, owner_token, _e3=None):
             token.close()
         if _e3 is not None:
             return generated
-        pool=root/'pools/E2'/('strength_'+tag)
+        pool=_inside(root,'pools/E2/strength_'+tag)
         pool_token_value=hashlib.sha256(('e2-pool:'+tag+'\0'+owner_token).encode()).hexdigest()
         pool_token=claim_writer(pool,'e2:'+tag,token=pool_token_value,resume=(pool/'.writer').exists())
         try:
@@ -463,7 +485,7 @@ def build_hybrid_pool(root, strength, *, owner_token):
     combined.sort(key=lambda row:(int(row['class_id']),row['image_id']))
     output=io.StringIO(newline='');writer=csv.DictWriter(output,fieldnames=fields,lineterminator='\n');writer.writeheader();writer.writerows(combined)
     dependencies={path:sha256_file(root/path) for path in paths.values()}
-    target=root/'pools/E1E2/candidates'/('strength_'+tag)
+    target=_inside(root,'pools/E1E2/candidates/strength_'+tag)
     token_value=hashlib.sha256(('hybrid:'+tag+'\0'+owner_token).encode()).hexdigest()
     with active_writer(root):
         token=claim_writer(target,'candidate-pool:'+tag,token=token_value,resume=(target/'.writer').exists())

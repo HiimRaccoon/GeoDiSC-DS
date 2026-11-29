@@ -35,8 +35,9 @@ def test_official_run_trains_resumes_and_publishes_verified_checkpoint(tmp_path,
     pool=locked('pools/E0','e0:'+fingerprint,{'pool.json':json.dumps({'manifest_sha256':sha256_file(root/'splits/train.csv')}).encode()},
                 {data['path']:data['sha256']},'pool_lock.json')
     weights=locked('models/efficientnet','classifier-weights',{'weights.pt':b'fixture weights'})
-    runtime=locked('runtime','shared-runtime',{'runtime.json':json.dumps({'weights':'models/efficientnet/weights.pt',
-        'weights_sha256':sha256_file(root/'models/efficientnet/weights.pt')}).encode()}, {weights['path']:weights['sha256']})
+    from runtime_evidence import runtime_receipt
+    runtime=locked('runtime','shared-runtime',{'runtime.json':json.dumps(runtime_receipt(weights='models/efficientnet/weights.pt',
+        weights_sha256=sha256_file(root/'models/efficientnet/weights.pt'))).encode()}, {weights['path']:weights['sha256']})
     def model(): return torch.nn.Sequential(torch.nn.AdaptiveAvgPool2d(1),torch.nn.Flatten(),torch.nn.Linear(3,124))
     buffer=io.BytesIO();torch.save(model().state_dict(),buffer)
     initial=locked('initializations/seed_42','initialization:42',{'initial_state.pt':buffer.getvalue()}, {runtime['path']:runtime['sha256']})
@@ -105,14 +106,27 @@ def test_official_run_trains_resumes_and_publishes_verified_checkpoint(tmp_path,
     assert json.loads((run/'metrics.json').read_text())['test'] is None
     assert training.train_run(root,'E0/42',owner_token='fixture')==lock
     from geobench import evaluation
+    prediction_attempts=[]
     def predict_cpu(model,loader):
+        if not prediction_attempts:
+            prediction_attempts.append(1);raise RuntimeError('fixture inference interruption')
         model.eval()
         with torch.inference_mode(): return torch.cat([model(images) for images,labels in loader])
     monkeypatch.setattr(evaluation,'_predict',predict_cpu)
+    before_rng=torch.get_rng_state()
+    with pytest.raises(RuntimeError,match='inference interruption'):
+        evaluation.evaluate_run(root,'E0/42',owner_token='fixture')
+    assert torch.equal(before_rng,torch.get_rng_state()) and not (run/'evaluation_lock.json').exists()
     evaluation_lock=evaluation.evaluate_run(root,'E0/42',owner_token='fixture')
     assert verify_lock(evaluation_lock,boundary=root)['files']['metrics.json']
     assert json.loads((run/'metrics.json').read_text())['test'] is not None
+    assert [row['event'] for row in json.loads((run/'evaluation_metadata.json').read_text())['execution_history']]==['start','failure','resume','completed']
+    assert torch.equal(before_rng,torch.get_rng_state())
     assert evaluation.evaluate_run(root,'E0/42',owner_token='fixture')==evaluation_lock
+    original=lock.read_bytes();forged=json.loads(original);forged['identity']='wrong-execution'
+    lock.write_text(json.dumps(forged))
+    with pytest.raises(ValueError,match='execution identity'):evaluation.official_checkpoint(root,'E0/42')
+    lock.write_bytes(original)
     e1=locked('pools/E1','e1',{'manifest.csv':b'image_id\n'},
               {data['path']:data['sha256'],pool['path']:pool['sha256']},'pool_lock.json')
     locked('specs/E1E2','spec:E1E2',{'spec.json':b'{}'})

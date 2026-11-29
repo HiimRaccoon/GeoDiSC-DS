@@ -108,3 +108,60 @@ def test_e2_policy_records_all_shared_generation_code(monkeypatch,tmp_path):
     monkeypatch.setattr(jobs,'__file__',str(changed))
     after=e2_policy()
     assert before['shared']['dependency_code_sha256'][jobs.__name__] != after['shared']['dependency_code_sha256'][jobs.__name__]
+
+
+def test_guidance_failure_records_nullable_strict_json_diagnostics():
+    import json
+    from geobench.augmentation.quality import TechnicalRejection
+    with pytest.raises(TechnicalRejection,match='invalid_condition_std') as failure:
+        generate_image(Image.new('RGB',(15,15)),'Example',.25,vae=VAE(),unet=UNet(),tokenizer=Tokenizer(),
+            text_encoder=Text(),scheduler=Scheduler(),device='cpu',vae_seed=1,latent_seed=2,
+            variant='A1',role='final',class_id=0,slot=0,attempt=0)
+    row=failure.value.guidance[0]
+    assert row['N']==12 and row['status']=='rejected' and row['d_pos'] is None and row['alpha'] is None
+    assert {'t_sched','t_norm','baseline_type','positive_statistics','confuser_statistics','scheduler_update_index'}<=set(row)
+    json.dumps(row,allow_nan=False)
+
+
+@pytest.mark.parametrize('variant',['A1','A2','A3'])
+@pytest.mark.parametrize('value',[float('nan'),1e30])
+def test_nonfinite_unet_output_is_retryable_with_strict_failure_trace(variant,value):
+    from geobench.augmentation.quality import TechnicalRejection
+    class VariedText:
+        def __call__(self,ids):return (torch.arange(154,dtype=torch.float32).reshape(1,77,2),)
+    class InvalidUNet:
+        def __call__(self,latent,timestep,**kwargs):return type('Output',(),{'sample':torch.full_like(latent,value)})()
+    with pytest.raises(TechnicalRejection,match='nonfinite_guidance') as failure:
+        generate_image(Image.new('RGB',(15,15)),'Example',.25,vae=VAE(),unet=InvalidUNet(),tokenizer=Tokenizer(),
+            text_encoder=VariedText(),scheduler=Scheduler(),device='cpu',vae_seed=1,latent_seed=2,
+            variant=variant,confuser_country='Other' if variant!='A1' else None,class_id=0,slot=0,attempt=0)
+    assert failure.value.guidance[0]['status']=='rejected'
+
+
+def test_runtime_loader_explicitly_selects_confirmed_standard_attention(monkeypatch,tmp_path):
+    import sys,types
+    from geobench.augmentation.diffusion import _load_runtime
+    class Attention:pass
+    class Component:
+        def eval(self):return self
+        def set_attn_processor(self,value):self.processor=value
+        def disable_slicing(self):self.slicing=False
+        def disable_tiling(self):self.tiling=False
+    pipeline=types.SimpleNamespace(vae=Component(),unet=Component(),text_encoder=Component(),
+        tokenizer=Tokenizer(),scheduler=types.SimpleNamespace(config={}))
+    pipeline.to=lambda device:pipeline
+    calls=[]
+    class Loader:
+        @staticmethod
+        def from_pretrained(path,**kwargs):calls.append(kwargs);return pipeline
+    module=types.ModuleType('diffusers');module.StableDiffusionImg2ImgPipeline=Loader
+    processor=types.ModuleType('diffusers.models.attention_processor');processor.AttnProcessor=Attention
+    monkeypatch.setitem(sys.modules,'diffusers',module)
+    monkeypatch.setitem(sys.modules,'diffusers.models',types.ModuleType('diffusers.models'))
+    monkeypatch.setitem(sys.modules,'diffusers.models.attention_processor',processor)
+    monkeypatch.setenv('SLURM_JOB_ID','fixture');monkeypatch.setattr(torch.cuda,'is_available',lambda:True)
+    monkeypatch.setattr('geobench.augmentation.diffusion.build_scheduler',lambda config:Scheduler())
+    result=_load_runtime(tmp_path)
+    assert isinstance(result['unet'].processor,Attention) and isinstance(result['vae'].processor,Attention)
+    assert pipeline.vae.slicing is False and pipeline.vae.tiling is False
+    assert calls[0]['local_files_only'] and calls[0]['torch_dtype']==torch.float32 and calls[0]['safety_checker'] is None

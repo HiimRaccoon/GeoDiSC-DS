@@ -26,9 +26,11 @@ def test_dino_probe_calls_shared_extractor_and_records_observed_evidence(tmp_pat
     monkeypatch.setattr(torch.cuda,'get_device_name',lambda:'fixture')
     monkeypatch.setattr('geobench.augmentation.mining._load_dino',lambda snapshot:(object(),object(),'cpu'))
     calls=[]
-    def extract(model,processor,images,device):
+    def extract(model,processor,images,device,*,observations=None):
+        if observations is not None:observations.append({'pixel_shape':[len(images),3,8,8],'pixel_dtype':'torch.float32'})
         calls.append(len(images));return torch.ones(len(images),768)
     monkeypatch.setattr('geobench.augmentation.mining.extract_cls',extract)
     lock=run_probe(root,'dino',owner_token='fixture')
     result=json.loads((lock.parent/'probe.json').read_text())
     assert calls==[32,32,1] and result['status']=='observed' and result['state_discarded']
+    assert result['warmup_discarded'] and result['measured_examples']==33 and result['examples_per_second']>0

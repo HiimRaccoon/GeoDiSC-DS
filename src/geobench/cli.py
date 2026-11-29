@@ -2,13 +2,20 @@
 import argparse
 import json
 import os
+from functools import partial
 from pathlib import Path
 from .artifacts import verify_lock
 
 
+def read_json(path):
+    from .config import _unique_pairs
+    return json.loads(path.read_text(encoding='utf-8'),object_pairs_hook=_unique_pairs,
+                      parse_constant=lambda value: (_ for _ in ()).throw(ValueError('nonfinite JSON')))
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog='geobench')
-    commands = parser.add_subparsers(dest='command', required=True)
+    parser = argparse.ArgumentParser(prog='geobench',allow_abbrev=False)
+    commands = parser.add_subparsers(dest='command', required=True,parser_class=partial(argparse.ArgumentParser,allow_abbrev=False))
     verify = commands.add_parser('verify')
     verify.add_argument('lock', type=Path)
     verify.add_argument('--root', type=Path, help='trusted benchmark root for cross-stage dependencies')
@@ -20,6 +27,10 @@ def main(argv=None):
     preflight = commands.add_parser('preflight')
     preflight.add_argument('--root', required=True, type=Path)
     preflight.add_argument('--profile', type=Path)
+    preflight.add_argument('--evidence',type=Path)
+    readiness=commands.add_parser('publish-readiness')
+    readiness.add_argument('--root',required=True,type=Path);readiness.add_argument('--dataset-root',required=True,type=Path)
+    readiness.add_argument('--descriptor',required=True,type=Path)
     e1 = commands.add_parser('generate-e1')
     e1.add_argument('--root', required=True, type=Path)
     e2 = commands.add_parser('generate-e2')
@@ -56,6 +67,7 @@ def main(argv=None):
     materialize.add_argument('--cache-root',type=Path)
     runtime=commands.add_parser('freeze-runtime');runtime.add_argument('--root',required=True,type=Path)
     site=commands.add_parser('inspect-site');site.add_argument('--root',required=True,type=Path)
+    audit=commands.add_parser('audit-prompts');audit.add_argument('--root',required=True,type=Path);audit.add_argument('--model-lock',required=True)
     probe_input=commands.add_parser('prepare-probe');probe_input.add_argument('--root',required=True,type=Path)
     probe_input.add_argument('--role',required=True,choices=('classifier','diffusion','dino'));probe_input.add_argument('--model-lock',required=True)
     for name in ('prepare-run','evaluate'):
@@ -84,8 +96,19 @@ def main(argv=None):
         token = os.environ.get('GEOBENCH_OWNER_TOKEN')
         if not token:
             raise ValueError('GEOBENCH_OWNER_TOKEN is required')
-        profile = None if args.profile is None else json.loads(args.profile.read_text(encoding='utf-8'))
-        print(inspect_deployment(args.root, {'profile': profile}, owner_token=token))
+        profile = None if args.profile is None else read_json(args.profile)
+        from .config import _unique_pairs
+        evidence={} if args.evidence is None else read_json(args.evidence)
+        print(inspect_deployment(args.root, {'profile': profile,'evidence':evidence}, owner_token=token))
+    elif args.command=='publish-readiness':
+        from .data import publish_readiness
+        from .config import _unique_pairs
+        token=os.environ.get('GEOBENCH_OWNER_TOKEN')
+        if not token:raise ValueError('owner token required')
+        descriptor=read_json(args.descriptor)
+        if not isinstance(descriptor,dict) or set(descriptor)!={'records','evidence_files'}:raise ValueError('invalid readiness descriptor')
+        files={name:Path(path).read_bytes() for name,path in descriptor['evidence_files'].items()}
+        print(publish_readiness(args.dataset_root,args.root,descriptor['records'],files,owner_token=token))
     elif args.command == 'generate-e1':
         from .augmentation.traditional import generate_e1
         print(generate_e1(args.root, owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN')))
@@ -95,8 +118,7 @@ def main(argv=None):
         if not token:
             raise ValueError('owner token required')
         from .config import _unique_pairs
-        descriptor = json.loads(args.descriptor.read_text(encoding='utf-8'), object_pairs_hook=_unique_pairs,
-                                parse_constant=lambda value: (_ for _ in ()).throw(ValueError('nonfinite JSON')))
+        descriptor = read_json(args.descriptor)
         generate_pool(args.root, descriptor, owner_token=token)
         print(build_hybrid_pool(args.root, descriptor['strength'], owner_token=token))
     elif args.command == 'initialize':
@@ -124,7 +146,7 @@ def main(argv=None):
     elif args.command == 'generate-e3':
         from .augmentation.e3 import generate_e3, build_e3_pool
         from .config import _unique_pairs
-        descriptor=json.loads(args.descriptor.read_text(encoding='utf-8'),object_pairs_hook=_unique_pairs)
+        descriptor=read_json(args.descriptor)
         print(generate_e3(args.root,descriptor,variant=args.variant,reference=args.reference,
                           owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN')))
         if not args.reference:
@@ -150,7 +172,7 @@ def main(argv=None):
     elif args.command == 'stage-model':
         from .deployment import stage_model
         from .config import _unique_pairs
-        descriptor=json.loads(args.descriptor.read_text(encoding='utf-8'),object_pairs_hook=_unique_pairs)
+        descriptor=read_json(args.descriptor)
         print(stage_model(args.root,args.role,args.snapshot,descriptor,cache_root=args.cache_root,
                           owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN')))
     elif args.command == 'freeze-runtime':
@@ -159,6 +181,9 @@ def main(argv=None):
     elif args.command == 'inspect-site':
         from .preflight import inspect_site
         print(inspect_site(args.root,owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN')))
+    elif args.command == 'audit-prompts':
+        from .preflight import audit_model_prompts
+        print(audit_model_prompts(args.root,args.model_lock,owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN')))
     elif args.command == 'freeze-selected-pool':
         from .bindings import freeze_selected_pool
         print(freeze_selected_pool(args.root,owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN')))
@@ -173,14 +198,14 @@ def main(argv=None):
         print(report(args.root,owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN')))
     elif args.command == 'freeze-array':
         from .slurm import freeze_array
-        print(freeze_array(args.root,args.name,json.loads(args.tasks.read_text(encoding='utf-8')),
+        print(freeze_array(args.root,args.name,read_json(args.tasks),
                            owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN')))
     elif args.command == 'execute-job':
         from .slurm import execute_job
         return execute_job(args.root,args.manifest,args.index)
     elif args.command == 'submit-array':
         from .slurm import submit_array
-        print(submit_array(args.root,args.manifest,json.loads(args.profile.read_text(encoding='utf-8')),
+        print(submit_array(args.root,args.manifest,read_json(args.profile),
             site_lock=args.site_lock,kind=args.kind,afterok=args.afterok,replacement=args.replacement,
             scientific_approved=args.scientific_approved,owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN')))
     return 0

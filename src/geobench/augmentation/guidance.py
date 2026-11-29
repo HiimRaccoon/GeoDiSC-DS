@@ -44,8 +44,10 @@ def combine_predictions(baseline, positive, negative, *, gamma):
     negative = torch.as_tensor(negative, dtype=torch.float32, device=baseline.device)
     if baseline.ndim != 4 or baseline.shape != positive.shape or baseline.shape != negative.shape:
         raise ValueError('expected matching BCHW noise predictions')
-    if not math.isfinite(gamma) or not 0 <= gamma <= 1 or not all(torch.isfinite(x).all() for x in (baseline,positive,negative)):
-        raise ValueError('invalid prediction or gamma')
+    if not math.isfinite(gamma) or not 0 <= gamma <= 1:
+        raise ValueError('invalid gamma')
+    if not all(torch.isfinite(x).all() for x in (baseline,positive,negative)):
+        raise TechnicalRejection('nonfinite_guidance_prediction')
     cads = baseline + 2.0 * (positive-baseline)
     d_pos = (baseline-cads).square().sum(dim=(1,2,3))
     d_neg = (baseline-negative).square().sum(dim=(1,2,3))
@@ -98,12 +100,15 @@ def predict_step(context):
     positive, positive_seed,positive_stats = condition(context['positive'],'positive')
     baseline = context['unet'](context['latent'],context['timestep'],encoder_hidden_states=context['baseline']).sample
     raw_positive = context['unet'](context['latent'],context['timestep'],encoder_hidden_states=positive).sample
+    baseline_norm=torch.linalg.vector_norm(baseline.float());positive_norm=torch.linalg.vector_norm(raw_positive.float())
+    if not torch.isfinite(baseline_norm) or not torch.isfinite(positive_norm):raise TechnicalRejection('nonfinite_guidance_norm')
     diagnostics = {'t_norm':time,'gamma':gamma,'positive_noise_seed':positive_seed,'confuser_noise_seed':None,
                    'd_pos':None,'d_neg':None,'w_pos':None,'w_neg':None,'temperature':None,'alpha':None,
                    'positive_statistics':positive_stats,'confuser_statistics':None,
                    'baseline_type':'artifact_negative' if variant=='A3' else 'empty',
-                   'baseline_norm':float(torch.linalg.vector_norm(baseline.float())),
-                   'positive_prediction_norm':float(torch.linalg.vector_norm(raw_positive.float()))}
+                   'baseline_norm':float(baseline_norm),
+                   'positive_prediction_norm':float(positive_norm),
+                   'confuser_prediction_norm':None}
     if variant == 'A1':
         result = baseline.float() + 2*(raw_positive.float()-baseline.float())
     else:
@@ -111,11 +116,13 @@ def predict_step(context):
             raise ValueError('confuser embedding required')
         confuser, confuser_seed,confuser_stats = condition(context['confuser'],'confuser')
         raw_negative = context['unet'](context['latent'],context['timestep'],encoder_hidden_states=confuser).sample
+        negative_norm=torch.linalg.vector_norm(raw_negative.float())
+        if not torch.isfinite(negative_norm):raise TechnicalRejection('nonfinite_guidance_norm')
         result, stats = combine_predictions(baseline,raw_positive,raw_negative,gamma=gamma)
         diagnostics.update({key: value.detach().cpu().tolist() if isinstance(value,torch.Tensor) else value for key,value in stats.items()})
         diagnostics['confuser_noise_seed'] = confuser_seed
         diagnostics['confuser_statistics']=confuser_stats
-        diagnostics['confuser_prediction_norm']=float(torch.linalg.vector_norm(raw_negative.float()))
+        diagnostics['confuser_prediction_norm']=float(negative_norm)
         diagnostics['alpha']=.8
     if not torch.isfinite(result).all():
         raise TechnicalRejection('nonfinite_guidance_result')

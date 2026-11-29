@@ -1,10 +1,10 @@
 # GeoLocation Geo-DiSC-DS Implementation Checklist
 
-**Status:** Code-first implementation is underway. T01–T11 and local testing are separate from UIT deployment verification (V01–V13) and scientific execution (R/F items). Deployment verification is authorized after implementation; full scientific execution requires separate user approval.
+**Status:** T01–T11 production interfaces are implemented and the local unit/integration gate is complete. This is separate from UIT deployment verification (V01–V13) and scientific execution (R/F items), which remain unchecked without actual evidence. Full scientific execution requires separate user approval.
 
 **Sources:** [Master Markdown](GeoLocation_Benchmark__E0_E1E2_E3_Implementation_Ready.md), [Common v1.3](specs/00_common.md), [E0 v1.1](specs/01_E0_original.md), [E1E2 v1.2](specs/02_E1E2_hybrid_baseline.md), [E3 v1.1](specs/03_E3_geodisc_ds.md), [Evaluation v1.1](specs/04_evaluation.md), [Implementation Plan](plan.md). Follow their precedence and confirmed decisions; this checklist adds no research policy.
 
-Task IDs T01–T11 map directly to plan Tasks 1–11. V IDs track outstanding deployment/runtime evidence; R IDs track scientific execution. Implementation dependencies may use verified fixtures or mocks; scientific execution dependencies require actual verified outputs, not merely successful scheduler exits. Gate IDs group evidence and do not impose a global barrier on independent stages. All paths below are planned targets, not existing implementation claims.
+Task IDs T01–T11 map directly to plan Tasks 1–11. V IDs track outstanding deployment/runtime evidence; R IDs track scientific execution. Implementation dependencies may use verified fixtures or mocks; scientific execution dependencies require actual verified outputs, not merely successful scheduler exits. Gate IDs group evidence and do not impose a global barrier on independent stages. Artifact paths define the implemented output contracts; they do not assert that scientific outputs have been produced.
 
 ## P0 — Contracts, data and metrics
 
@@ -58,7 +58,7 @@ Evidence: full suite **89 passed**, including 17 focused F06–F09 cases and int
 
 ## P1 progress and recovery issue
 
-- P1 remains incomplete: initial profile validation, deterministic job seed/source ordering, and common learning-rate schedule primitives have fixture tests; T04–T06 and G-P1 remain unchecked.
+- Historical P1 checkpoints covered profile validation, seed/source ordering and learning-rate primitives. The completed production integration and current local evidence are recorded below; actual UIT verification remains separate.
 - Read-only SSH reached the configured login alias on 2026-11-27; environment and home filesystem were inspected. This does not close V01–V06 or verify project paths, model access, quotas, compute-node access or GPU workloads.
 - **T06/T10 recovery hardening:** new writer initialization persists an identity/token intent before creating the claim directory. Matching owner credentials can finish interrupted claim bytes and staging initialization under the OS lease; a different token is rejected. Legacy incomplete claims without ownership evidence remain blocked. Regression: `test_claim_initialization.py`; no PID-based reclamation is used.
 
@@ -68,78 +68,75 @@ Evidence: full suite **89 passed**, including 17 focused F06–F09 cases and int
 
 - Added the `preflight` CLI and immutable pending inspection report, local interpreter/package and storage observation helpers, pinned snapshot hash/inventory checks, role-scoped evidence integrity checks, prompt-overflow audit, and Slurm-only shared-provider dispatch. Generic locked evidence is recorded as present, not automatically verified; roles remain blocked pending role-specific conformance.
 - Fixture tests: `tests/test_preflight.py` **17 passed**; full regression suite **110 passed**. Real login/Conda inspection on 2026-11-27 observed Python 3.11.18 and installed package metadata. No compute-node, model-snapshot, tokenizer, quota or GPU evidence has been verified.
-- **Still required:** actual site/storage/environment orchestration and evidence creation, full snapshot component/processor verification and immutable staging, role-specific conformance validators and readiness transitions, complete production GPU probe contracts, and end-to-end P0 readiness integration. T04 and all V-gates remain unchecked. Snapshot fixture checks now accept file symlinks only within an explicitly trusted cache root; actual cached model contents still require verification.
+- Site/storage/environment orchestration, model component verification/materialization, scoped reviewed-conformance receipts and shared GPU probe providers are implemented. Model/probe/runtime drift checks and private-site SSH orchestration have fixture tests. Actual site, quota, model compatibility, tokenizer and GPU observations remain V-gates; no fixture closes them.
 
 ### T04 — UIT inspection and preflight orchestration
 
 **Implementation dependencies:** T01; use local fixture providers while T02/T05–T08/T10 are in progress. **Actual probe dependencies:** shared production providers and verified site/resources. **Targets:** `src/geobench/preflight.py`, `configs/uit.json`, `tests/{test_config_artifacts,test_slurm_contract}.py`; persistent `deployment/` evidence.
 
 - [x] T04.1 — Implement inspection/probe descriptors with explicit unknown inputs; test invalid QoS/GRES pairs and missing CPU/RAM/root/walltime rejection. Test that profile changes cannot change research settings. Evidence: configuration/preflight regressions and locked probe-input tests.
-- [ ] T04.2 — Prepare site/environment/storage inspection and immutable snapshot staging using V01–V06. Record unresolved access separately by role; do not make DINO access a global readiness flag.
-- [ ] T04.3 — Implement probes calling the shared production modules, not duplicate workload implementations. Defer actual GPU probe closure to V08–V10 after providers and Slurm scripts exist.
-- [ ] T04.4 — Run relevant configuration/preflight tests. **Acceptance:** every pending input has evidence/status and a scoped gate; no unmeasured resource result is marked passing.
+- [x] T04.2 — Prepare site/environment/storage inspection and immutable snapshot staging using V01–V06. Record unresolved access separately by role; do not make DINO access a global readiness flag.
+- [x] T04.3 — Implement probes calling the shared production modules, not duplicate workload implementations. Defer actual GPU probe closure to V08–V10 after providers and Slurm scripts exist.
+- [x] T04.4 — Run relevant configuration/preflight tests. **Acceptance:** every pending input has evidence/status and a scoped gate; no unmeasured resource result is marked passing.
 
-### T05 local progress — implementation incomplete
+### T05 local implementation evidence
 
 - E1 transform selection/numerics, exact-hash holdout/duplicate audit and a fixture-tested shared E1 pool path now exist. The pool verifies common/E0 dependencies and real source hashes, keeps a deterministic per-attempt ledger, resumes matching staged prefixes, and publishes `pools/E1/pool_lock.json` after its generation lock.
 - A native-resolution E2 img2img loop is exercised with mock VAE/text/UNet/scheduler providers, including strength-dependent active steps, paired latent noise and untruncated token overflow rejection. A local-snapshot runtime loader and fixture-tested candidate/hybrid pool publication exist; real model conformance remains unverified.
-- Shared classifier construction and per-seed initialization use verified model/runtime locks. A fixture-tested training core saves epoch-boundary state and resumes deterministically; production run/data-loader orchestration and published checkpoint contracts remain incomplete. T05/T06 and G-P1 remain unchecked.
+- Shared classifier construction, per-seed initialization, Dataset/DataLoader orchestration, training and checkpoint publication use verified model/runtime locks. Current code/package/GPU/CUDA identities are checked before initialization, training and evaluation; drift blocks compatible-identity reuse.
 - Review follow-up: E1 generation records policy/backend identity before candidates and preserves source/config provenance, technical rejection/shortage and locked pool counts. The img2img primitive rejects incompatible scheduler settings and PyTorch modules outside FP32/eval. Tests use mocks and do not establish actual model compatibility. Full local regression: **133 passed**.
-- Completed E1/E2 ledger entries are replayed with identity, content and duplicate checks rather than regenerated; partial ledger entries still require deterministic replay. Next: complete production training orchestration and remaining E2 conformance and recovery tests. Independent T07–T11 work remains authorized. No UIT runtime checks or scientific jobs have been performed.
+- Completed E1/E2 ledger entries are replayed with identity, content and duplicate checks rather than regenerated; partial ledger entries require matching deterministic replay. Production fixtures cover first-valid attempt 2, the five-attempt cap, shortage blocking, holdout blocking and preserved rejected attempts. No scientific jobs have been performed.
 
 ### T05 — Deterministic E1 and E2 generation
 
 **Implementation dependencies:** T01/T02 interfaces or faithful fixtures; no actual dataset/model evidence is required. **Targets:** `src/geobench/augmentation/{__init__,traditional,diffusion}.py`, `tests/{test_traditional,test_diffusion_jobs}.py`.
 
-- [ ] T05.1 — Test confirmed E1 transform selection/order/numerics and D02 shuffle-cycle selection; assert paired sources, VAE seeds and latent noise across strengths.
-- [ ] T05.2 — Test D09 first-valid acceptance: attempts 0/1 fail and 2 passes → no attempt 3/4; five failures block quota completion; infrastructure retries preserve attempt identity/cap; holdout collisions block publication.
-- [ ] T05.3 — Implement E1 plus shared SD1.5 native-resolution img2img loop, scheduler/runtime, lossless outputs, technical-only QC, duplicate checks and deterministic slot ledgers per E1E2 §§3–5/11. No semantic filtering.
-- [ ] T05.4 — Run `pytest tests/test_traditional.py tests/test_diffusion_jobs.py -q`. **Acceptance:** confirmed budgets/source eligibility hold; partial pools cannot enter training; resume preserves accepted outputs and rejection history. Actual-model checks belong to V08.
+- [x] T05.1 — Test confirmed E1 transform selection/order/numerics and D02 shuffle-cycle selection; assert paired sources, VAE seeds and latent noise across strengths.
+- [x] T05.2 — Test D09 first-valid acceptance: attempts 0/1 fail and 2 passes → no attempt 3/4; five failures block quota completion; infrastructure retries preserve attempt identity/cap; holdout collisions block publication.
+- [x] T05.3 — Implement E1 plus shared SD1.5 native-resolution img2img loop, scheduler/runtime, lossless outputs, technical-only QC, duplicate checks and deterministic slot ledgers per E1E2 §§3–5/11. No semantic filtering.
+- [x] T05.4 — Run `pytest tests/test_traditional.py tests/test_diffusion_jobs.py -q`. **Acceptance:** confirmed budgets/source eligibility hold; partial pools cannot enter training; resume preserves accepted outputs and rejection history. Actual-model checks belong to V08.
 
 ### T06 — Shared classifier, initialization and resume
 
 **Implementation dependencies:** T01–T03 interfaces or faithful fixtures; actual model/runtime locks gate official initialization only. **Targets:** `src/geobench/{classifier,training}.py`, `tests/test_training_resume.py`.
 
 - [x] T06.1 — Test shared initialization per seed, anchor traversal including last partial batch, exact optimizer-step/scheduler counts, validation RNG isolation and earliest-epoch checkpoint tie-break. Evidence: classifier, training-data and training-resume fixture suites.
-- [ ] T06.2 — Implement the full Common runtime without condition-specific defaults; use shared metrics, completed-epoch last/best checkpoints and complete model/optimizer/scheduler/RNG/sampler/history state.
+- [x] T06.2 — Implement the full Common runtime without condition-specific defaults; use shared metrics, completed-epoch last/best checkpoints and complete model/optimizer/scheduler/RNG/sampler/history state.
 - [x] T06.3 — Compare uninterrupted and interrupted/resumed fixture state and outputs; reject incompatible identities; replay an interrupted epoch from its last completed boundary. Incomplete resumable work must not return completed-stage success. Evidence: deterministic common/A4 replay and interrupted training/publication integration.
-- [ ] T06.4 — Run `pytest tests/test_training_resume.py -q`. **Acceptance:** deterministic resume matches uninterrupted fixtures; official initialization creation waits for verified model/runtime locks and probe-state reset.
+- [x] T06.4 — Run `pytest tests/test_training_resume.py -q`. **Acceptance:** deterministic resume matches uninterrupted fixtures; official initialization creation waits for verified model/runtime locks and probe-state reset.
 
-Local progress: manifest-backed datasets verify split/pool and source hashes, and use confirmed seeded DataLoader settings. Official `train` orchestration validates descriptor, readiness, research config, runtime and initialization locks; it resumes epoch-boundary state and publishes a checkpoint lock only after 20 completed epochs. Leases are scoped to individual runs; schema version 2 includes Mixup state. A4 batches carry pre-normalization pixels and anchor metadata through same-class Mixup, with decisions retained in checkpoint history. Fixture tests compare A4 uninterrupted/resumed weights and decisions, and exercise interrupted E0 training and checkpoint publication. Runs export configuration, metadata including failure/resume events, CSV history and learning-rate steps, and validation metrics. The locked E2 protocol and shared trainer now support nine strength/seed identities; fixture integration trains all nine and supplies their locks to selection. No actual CUDA execution was performed. Remaining work includes full A4 orchestration coverage, recovery hardening, tuning fairness review and integration with T09/T10; T06 remains open. Full regression: **175 passed**.
+Local evidence: manifest-backed inputs verify membership/content and use confirmed loader settings. Schema 3 checkpoints retain complete best/last epoch state, CPU-stable selected snapshots, model/optimizer/scheduler progress, all RNG and Mixup provenance. Epoch history records sample/step counts and anchor-permutation hashes. Run-scoped leases allow independent processes; authenticated initialization recovery rejects wrong owners and linked temporary files. Fixtures cover interrupted training/publication, nine complete tuning runs through selection/binding, and official A4 training with 620 anchors, 100 updates and exact uninterrupted/resumed weights, history and Mixup decisions. Training/evaluation failure histories persist, and evaluation preserves caller RNG. Actual CUDA/site behavior remains deployment verification.
 
-- [ ] G-P1 — Close implementation P1 after T04 inspection machinery and T05/T06 local tests pass; actual UIT findings are tracked separately. Final GPU evidence remains role-specific V08–V10; this gate does not require DINO weights.
+- [x] G-P1 — Close implementation P1 after T04 inspection machinery and T05/T06 local tests pass; actual UIT findings are tracked separately. Final GPU evidence remains role-specific V08–V10; this gate does not require DINO weights.
 
 ## P2 — E3 realization
 
-### Local numerical progress — incomplete
+### Local E3 implementation evidence
 
-- E3 generation now reuses the E2 sampler/ledger/QC engine for reference and A1/A2/A3 roles, with selected-strength dependencies, separate reference RNG and cross-role duplicate rejection. Fixture integration covers a reference bank, replay, A1 final generation and its hybrid pool; A2/A3 production integration and full G10 diagnostic conformance remain open.
-- DINO extraction/mining publishes locked FP32 arrays and row metadata using the pinned model/official processor loader. A 2,480-reference mock integration checks batches, final partial batch, array shapes, tie-breaking and cache replay. Actual model/processor and GPU verification remain V06/V10; full model-component validation and adversarial recovery tests remain open.
-- Regression evidence for this integration: full local suite **176 passed**; after adding E3/guidance source hashes to policy, the four focused generation/extraction integration tests passed again. No additional T07/T08 gate is closed by these partial results.
-
-- Added and fixture-tested active-time/CADS statistics, independent condition streams, CFG/CCFG distances and guidance integration into the shared mock img2img loop. Added FP32 cosine centroid/confuser math and pre-normalization same-class Mixup primitives; added nine-record strength selection with exact tie-break.
-- Strength selection now verifies locked nine-run checkpoint and history evidence before publishing its selection; official binding and end-to-end training remain outstanding. These are not completed T07–T09 pipelines: reference-bank generation, locked DINO processor/extraction, RNG checkpoint integration, full guidance diagnostics and pool management remain outstanding.
-- Latest integrated regression: **163 passed**. No GPU/model/UIT scientific run has been performed.
+- The shared sampler/ledger engine implements reference and A1/A2/A3 final/hybrid pipelines, selected-strength dependencies, paired final RNG streams and separate reference/CADS namespaces. Integration covers retry and replay in both G09 directions, two-class A1/A2/A3 pools and singleton references without final augmentation.
+- Pinned official-processor DINO extraction/mining publishes FP32 embeddings/centroids/similarities, row/model/processor-shape metadata and immutable confusers. A 2,480-reference mock checks full/partial batches, ties and cache replay. Actual access/processor/GPU compatibility remains V06/V10.
+- CADS/CCFG fixtures check population statistics, schedules, CFG-derived distances, scales/interpolation, branch streams and one scheduler update per active timestep. Strict JSONL traces preserve job/role/step identities and nullable numerical failures; nonfinite predictions or overflowing FP32 norms enter the same five-attempt technical-rejection policy.
+- A4 uses the exact A3 pool with unchanged labels/anchors/steps, pre-normalization mixing and independent per-epoch/batch/anchor decisions. Full orchestration replay is covered by `test_a4_pipeline.py`; no scientific pools or results were produced.
 
 ### T07 — CADS, CCFG and Geo guidance
 
 **Implementation dependencies:** T05 interface or faithful mocked sampler; no actual diffusion model is required. **Targets:** `src/geobench/augmentation/guidance.py`, extend `augmentation/diffusion.py`, `tests/test_guidance.py`.
 
-- [ ] T07.1 — Test E3 Eq. (1)–(11), active-timestep endpoints/N=1, FP32 population statistics across all tokens/features, invalid/zero std rejection and fresh independent condition noise streams.
+- [x] T07.1 — Test E3 Eq. (1)–(11), active-timestep endpoints/N=1, FP32 population statistics across all tokens/features, invalid/zero std rejection and fresh independent condition noise streams.
 - [x] T07.2 — Test CFG-derived positive distance with CHW sum: baseline 0, raw positive `[1,1]`, CFG 2 gives `d_pos=8`; test adaptive scales, interpolation and exactly one scheduler step per active timestep. Evidence: explicit scale/interpolation assertions and shared-sampler step-count tests.
-- [ ] T07.3 — Implement confirmed branch roles, paired E2/A1/A2/A3 source/VAE/latent identities, independent reference/CADS namespaces, unchanged Geo prompts and per-timestep JSONL diagnostics. Preserve G08 Geo-specific conventions rather than upstream differences.
-- [ ] T07.4 — Run `pytest tests/test_guidance.py -q`. **Acceptance:** numerical fixtures and stream replay pass; prompt overflow is reported before any modification; no extra tuning or semantic filtering. Track real tokenizer audit as V07 and numerical evidence as V11.
+- [x] T07.3 — Implement confirmed branch roles, paired E2/A1/A2/A3 source/VAE/latent identities, independent reference/CADS namespaces, unchanged Geo prompts and per-timestep JSONL diagnostics. Preserve G08 Geo-specific conventions rather than upstream differences.
+- [x] T07.4 — Run `pytest tests/test_guidance.py -q`. **Acceptance:** numerical fixtures and stream replay pass; prompt overflow is reported before any modification; no extra tuning or semantic filtering. Track real tokenizer audit as V07 and numerical evidence as V11.
 
 ### T08 — Reference bank, DINO mining and Mixup
 
 **Implementation dependencies:** T02/T05–T07 interfaces or faithful fixtures; actual DINO access is a deployment gate. **Targets:** `src/geobench/augmentation/{mining,mixup}.py`, extend `diffusion.py` and trainer Mixup hook, `tests/test_mining_mixup.py`.
 
-- [ ] T08.1 — Implement/test CADS reference quotas/source cycles for every class and reference-only singleton handling. G09 reference collisions with frozen E2 final images retry the reference slot without mutating E2; final A1/A2/A3 collisions retry under D09.
-- [ ] T08.2 — Implement/test frozen official DINO processor/CLS extraction, FP32 normalization/centroids/cosines, zero-norm failure, exact-tie smallest other class ID and immutable cached confusers. Use mocks for implementation tests when real access is unavailable.
-- [ ] T08.3 — Implement/test A4 batch selection, same-class replacement partners, confirmed lambda support, pre-normalization mixing and independent checkpointed RNG. Assert unchanged labels, A3 pool, anchors and optimizer steps.
-- [ ] T08.4 — Run `pytest tests/test_mining_mixup.py -q`; verify NumPy array shapes/row mappings and strict JSONL diagnostics schemas. **Acceptance:** A1 final acceptance requires only reference-bank hashes, not DINO features/access; actual extraction requires V06/V10. Track real output evidence as V12.
+- [x] T08.1 — Implement/test CADS reference quotas/source cycles for every class and reference-only singleton handling. G09 reference collisions with frozen E2 final images retry the reference slot without mutating E2; final A1/A2/A3 collisions retry under D09.
+- [x] T08.2 — Implement/test frozen official DINO processor/CLS extraction, FP32 normalization/centroids/cosines, zero-norm failure, exact-tie smallest other class ID and immutable cached confusers. Use mocks for implementation tests when real access is unavailable.
+- [x] T08.3 — Implement/test A4 batch selection, same-class replacement partners, confirmed lambda support, pre-normalization mixing and independent checkpointed RNG. Assert unchanged labels, A3 pool, anchors and optimizer steps.
+- [x] T08.4 — Run `pytest tests/test_mining_mixup.py -q`; verify NumPy array shapes/row mappings and strict JSONL diagnostics schemas. **Acceptance:** A1 final acceptance requires only reference-bank hashes, not DINO features/access; actual extraction requires V06/V10. Track real output evidence as V12.
 
-- [ ] G-P2 — Close E3 implementation after T07/T08 fixture tests and G08 convention review pass; actual access and runtime checks are deployment gates. Record V06/V07/V10–V12 statuses explicitly; unavailable DINO access blocks dependent scientific stages, not this fixture gate or independent work.
+- [x] G-P2 — Close E3 implementation after T07/T08 fixture tests and G08 convention review pass; actual access and runtime checks are deployment gates. Record V06/V07/V10–V12 statuses explicitly; unavailable DINO access blocks dependent scientific stages, not this fixture gate or independent work.
 
 ## P3 — Binding, Slurm and reporting integration
 
@@ -148,44 +145,62 @@ Local progress: manifest-backed datasets verify split/pool and source hashes, an
 **Implementation dependencies:** T01/T03/T05/T06 contracts and T08 for A4, using fixtures where necessary. **Targets:** `src/geobench/{cli,config,artifacts}.py`, `tests/{test_config_artifacts,test_evaluation_reporting}.py`.
 
 - [x] T09.1 — Test nine-run completeness, mean Validation Tail Macro-F1 at each run's overall-validation-selected checkpoint and smaller-strength exact tie-break; missing evidence blocks selection. Evidence: `tests/test_selection.py` exercises nine-run selection, missing/duplicate/invalid records, checkpoint/history consistency and immutable lock dependencies; included in the 163-test regression suite.
-- [ ] T09.2 — Implement selected-strength lock and all-three-seed verified official E1E2 bindings. Keep source candidates immutable; reject identity/history/manifest mismatch and support the fresh-three-seed alternative without selective seed reruns.
+- [x] T09.2 — Implement selected-strength lock and all-three-seed verified official E1E2 bindings. Keep source candidates immutable; reject identity/history/manifest mismatch and support the fresh-three-seed alternative without selective seed reruns.
 - [x] T09.3 — Implement frozen descriptors for all 18 official identities and A4→A3 canonical pool binding; test no cycles, extra generation or duplicate Base identities. Evidence: 18-descriptor fixture, A4 pool/manifest/anchor-step binding, existing cycle/identity rejection regressions.
-- [ ] T09.4 — Run relevant configuration/binding tests. **Acceptance:** execution accounting is 24 unique classifier executions with verified reuse or 27 with fresh E1E2; nine tuning runs remain identifiable and unselected runs are never tested.
+- [x] T09.4 — Run relevant configuration/binding tests. **Acceptance:** execution accounting is 24 unique classifier executions with verified reuse or 27 with fresh E1E2; nine tuning runs remain identifiable and unselected runs are never tested.
 
 ### T10 — Slurm templates, submission and recovery
 
 **Implementation dependencies:** T01/T04/T09 descriptor contracts or faithful fixtures. **Actual submissions:** site smoke/probe submissions require V01–V03 and their role inputs; long scientific jobs additionally require V13 and role readiness. **Targets:** `scripts/slurm/{cpu.sbatch,gpu.sbatch,submit.sh}`, `tests/test_slurm_contract.py`, CLI descriptor handling.
 
 - [x] T10.1 — Implement thin module/env/srun wrappers, frozen array-index manifests, resolved resource arguments, persistent logs and JobID/dependency ledger. Use one task/assigned MIG GPU and one writer per pool; no distributed execution framework. Evidence: mocked submission, verified resource/array limits, interpreter-seed dispatch and replacement ledger tests.
-- [ ] T10.2 — Test array identity stability, unknown resource rejection, single-writer ownership, lock verification despite `afterok`, incomplete-stage non-success and recovery with replacement JobID relationships. Use `afterany` only for incident collection.
+- [x] T10.2 — Test array identity stability, unknown resource rejection, single-writer ownership, lock verification despite `afterok`, incomplete-stage non-success and recovery with replacement JobID relationships. Use `afterany` only for incident collection.
 - [x] T10.3 — Individually run `bash -n scripts/slurm/cpu.sbatch`; record its exit status and require zero. Evidence: local Git Bash exit 0.
 - [x] T10.4 — Individually run `bash -n scripts/slurm/gpu.sbatch`; record its exit status and require zero. Evidence: local Git Bash exit 0.
 - [x] T10.5 — Individually run `bash -n scripts/slurm/submit.sh`; record its exit status and require zero. Recheck every added/modified Slurm shell script individually as well. Evidence: local Git Bash exit 0.
-- [ ] T10.6 — Run `pytest tests/test_slurm_contract.py -q`. **Acceptance:** all three independent syntax checks and contract tests pass; actual compute-node smoke/signal/requeue tests remain V13, not implied by shell parsing.
+- [x] T10.6 — Run `pytest tests/test_slurm_contract.py -q`. **Acceptance:** all three independent syntax checks and contract tests pass; actual compute-node smoke/signal/requeue tests remain V13, not implied by shell parsing.
 
 ### T11 — Evaluation, exports and final reporting
 
 **Implementation dependencies:** T02/T03/T06/T09 interfaces or faithful fixtures; actual trained models are not required for local tests. **Targets:** `src/geobench/{evaluation,reporting}.py`, `tests/test_evaluation_reporting.py`.
 
 - [x] T11.1 — Test missing/duplicate IDs, wrong labels, nonfinite logits, row-map mismatch, raw `[N,124]` logits and full `124×124` confusion consistency; recompute CSV rankings/metrics from raw outputs. Evidence: prediction export/recomputation tests, including deliberately re-signed fixture files with incorrect labels/row maps.
-- [ ] T11.2 — Implement Evaluation §§2–8 inference, per-run artifacts, coverage verification, atomic evaluation locks, main/ablation aliases, group/per-class tables and reporting without checkpoint reselection.
+- [x] T11.2 — Implement Evaluation §§2–8 inference, per-run artifacts, coverage verification, atomic evaluation locks, main/ablation aliases, group/per-class tables and reporting without checkpoint reselection.
 - [x] T11.3 — Test full-precision raw values versus two-decimal percentages, sample std, N/A versus incomplete results, exactly three seeds, no unselected-candidate test and per-run test eligibility without an all-18 barrier. Evidence: metrics/reporting fixtures, missing-seed rejection, aliases and individual E0/reused-E1E2 evaluation integration.
-- [ ] T11.4 — Run `pytest tests/test_evaluation_reporting.py -q`, then integrated `pytest tests -q`. **Acceptance:** confirmed acceptance checks across all five specs have test/evidence coverage; templates contain no invented results.
+- [x] T11.4 — Run `pytest tests/test_evaluation_reporting.py -q`, then integrated `pytest tests -q`. **Acceptance:** confirmed acceptance checks across all five specs have test/evidence coverage; templates contain no invented results.
 
-- [ ] G-P3 — Close local implementation integration after T09–T11 tests and shell checks pass. Deployment separately freezes reviewed source/config/environment identities, closes applicable V gates with real shared-code probes, and creates three shared initializations after discarding probe state before corresponding scientific runs.
+- [x] G-P3 — Close local implementation integration after T09–T11 tests and shell checks pass. Deployment separately freezes reviewed source/config/environment identities, closes applicable V gates with real shared-code probes, and creates three shared initializations after discarding probe state before corresponding scientific runs.
 
 ## Code-first transition evidence — 2026-11-28
 
 - Consolidated local integration now includes official descriptors and whole-triplet E1E2 reuse/fresh planning, A4 pool binding, frozen Slurm arrays/submission intents and replacement ledgers, fixed-checkpoint evaluation/raw exports, and recomputed eighteen-run reports. CLI interfaces are in `docs/PIPELINES.md`.
 - Training checkpoint schema 3 retains the complete best-epoch optimizer/RNG/history snapshot on CPU for stable publication recovery. Training's frozen validation snapshot is separate from evaluation's finalized `metrics.json`; no locked training artifact is rewritten for test results.
 - Shared-provider classifier/diffusion/DINO probe orchestration, model snapshot materialization, environment/runtime freezing, read-only private-site inspection and scoped readiness receipts now exist. Tests use mock site/model observations. They do not verify UIT, model compatibility or actual Slurm behavior.
-- Final-source local regression: **190 passed**. Each of the three Slurm shell files passed its own `bash -n` invocation with exit 0. No jobs were submitted, no UIT deployment was performed, and no original dataset files were modified.
-- Open implementation acceptance still requires the unchecked T04–T11 conformance items, especially comprehensive recovery/adversarial coverage, full A4 run orchestration coverage, strict complete G10 diagnostics/failure schemas and final report/provenance completeness. Phase gates remain open; passing these fixtures is not a claim that T01–T11 or the scientific benchmark is complete.
+- Earlier local integration regression: **190 passed**. Each of the three Slurm shell files passed its own `bash -n` invocation with exit 0. No jobs were submitted, no UIT deployment was performed, and no original dataset files were modified.
+- Subsequent consolidated conformance work completed those local implementation gaps. Independent read-only review found runtime-enforcement, signal-forwarding, identity/authority, path-containment and reporting gaps; each was fixed and regression-tested. Current implementation gates refer only to local fixture readiness, never actual UIT or scientific completion.
 
 - Documentation aligns implementation, deployment verification and separately approved scientific execution milestones. Existing T01–T11 and V/R/F identifiers and prior test evidence are retained.
-- T04 snapshot verification now supports file symlinks within an explicitly trusted cache root and rejects escaping links. T04 remains incomplete; actual site, storage, snapshot component and GPU evidence remain pending.
-- Automatic approval review initially rejected a T05 command by citing the earlier T04-only instruction. The user subsequently reaffirmed broader authorization; T05 work is now underway.
+- Snapshot staging supports file symlinks only within an explicitly trusted cache root, copies verified bytes into the new model root and rejects escaping links. Actual site/storage/model/GPU evidence remains pending.
+- Automatic approval review initially rejected a T05 command by citing the earlier T04-only instruction. The user subsequently reaffirmed broader authorization; no authorization blocker remains for local implementation.
 
+## Consolidated local implementation acceptance — 2026-11-30
+
+T01–T11 implementation and local gates G-P0–G-P3 are complete. Final-source full regression: **219 passed in 126.88 seconds**, exit 0, using Python 3.13 / PyTorch 2.8.0 CPU fixture providers. Command: `python -S -m pytest tests -q --tb=short` with the local dependency paths on `PYTHONPATH` and `OMP_NUM_THREADS=1`. Focused generation/feature/reporting regressions also passed **12/12** after correcting a test assertion to follow pool → generation → runtime dependency edges. All three Slurm files independently passed `bash -n`, exit 0.
+
+| Completed implementation | Local acceptance evidence |
+|---|---|
+| T04 | `test_preflight.py`, `test_deployment_pipeline.py`, `test_probe_pipeline.py`: private-site SSH mocks, immutable model staging, scoped readiness, actual-provider dispatch, runtime drift rejection and persistent prompt audits |
+| T05 | `test_traditional.py`, `test_diffusion_jobs.py`, `test_e2_pool.py`: confirmed transforms/source pairing, explicit standard attention, shared generation runtime, first-valid/five-attempt/holdout policy and ledger replay |
+| T06 | `test_classifier.py`, `test_training_data.py`, `test_training_resume.py`, `test_training_run.py`, `test_a4_pipeline.py`: shared loaders/trainer, schema-3 publication, complete epoch state, run-scoped ownership and deterministic interrupted/resumed A4 replay |
+| T07 | `test_guidance.py`, `test_diffusion_jobs.py`: confirmed equations/streams, one scheduler update, strict nullable failure diagnostics and nonfinite/overflow rejection; G08 adaptations preserved in reporting |
+| T08 | `test_e2_pool.py`, `test_feature_pipeline.py`, `test_mining_mixup.py`, `test_a4_pipeline.py`: reference-only singletons, both G09 retry directions, 2,480-row/768-feature extraction fixture, cached confusers and pre-normalization Mixup with unchanged anchors/steps |
+| T09 | `test_selection.py`, `test_tuning.py`, `test_bindings.py`: nine completed fixture runs through selection and whole-triplet binding, fresh-triplet alternative, 18 official descriptors, canonical A3/A4 pool identity and reused E1E2 evaluation |
+| T10 | `test_slurm_contract.py`, artifact/claim regressions and independent shell checks: frozen array/file inputs, resource and approval checks, signal forwarding, afterok/output-lock verification and replacement submission ledger |
+| T11 | `test_evaluation_reporting.py`, training/tuning evaluation integration and `test_metrics.py`: fixed-checkpoint inference, raw exports/recomputation, invalid coverage/authority rejection, 18-run report fixtures and support-aware three-seed tables |
+
+The full A4 integration uses a tiny CPU classifier and 8×8 fixture images while retaining the full 20-epoch control flow, 620 anchors, 100 optimizer updates and exact replay comparisons. The nine-run tuning integration likewise uses tiny providers. These tests establish implementation behavior, not actual EfficientNet/diffusion/DINO numerical or performance verification on UIT.
+
+Confirmed research configuration files and the working metrics module are unchanged. Diff review, whitespace checks and known private-identifier scans passed. Only source, tests, package metadata and public documentation are published. No UIT deployment, Slurm submission, scientific pool/training execution or original-dataset modification occurred in this consolidation. V01–V13, R01–R14, F01–F04 and scientific gates remain unchecked pending their actual evidence and separate scientific approval.
 ## Detailed implementation order — local only
 
 1. Complete T04–T06 shared contracts and functional pipelines using synthetic inputs and mocked or locally available models; missing providers may be implemented in parallel through stable interfaces.

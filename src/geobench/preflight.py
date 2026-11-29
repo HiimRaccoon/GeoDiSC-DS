@@ -5,10 +5,12 @@ PAIRS = {'mig3-71': 'gpu:3g.71gb:1', 'mig7-141': 'gpu:7g.141gb:1'}
 FIELDS = {'artifact_root', 'cpu_count', 'memory', 'walltime', 'account', 'partition', 'qos', 'gres'}
 
 
-def validate_profile(profile):
-    if not isinstance(profile, dict) or set(profile) != FIELDS:
+def validate_profile(profile,role='gpu'):
+    if role not in ('cpu','gpu'):raise ValueError('unknown resource role')
+    fields=FIELDS if role=='gpu' else FIELDS-{'gres'}
+    if not isinstance(profile, dict) or set(profile) != fields:
         raise ValueError('deployment profile requires exactly the declared fields')
-    if any(not isinstance(profile[k], str) or not profile[k].strip() for k in FIELDS - {'cpu_count'}):
+    if any(not isinstance(profile[k], str) or not profile[k].strip() for k in fields - {'cpu_count'}):
         raise ValueError('deployment fields must be explicit')
     if type(profile['cpu_count']) is not int or profile['cpu_count'] < 1:
         raise ValueError('CPU count must be positive')
@@ -17,7 +19,7 @@ def validate_profile(profile):
     if (not re.fullmatch(r'[0-9]+-[0-2][0-9]:[0-5][0-9]:[0-5][0-9]', profile['walltime'])
             or int(profile['walltime'].split('-')[1][:2]) > 23):
         raise ValueError('walltime must be an explicit Slurm duration')
-    if PAIRS.get(profile['qos']) != profile['gres']:
+    if role=='gpu' and PAIRS.get(profile['qos']) != profile['gres']:
         raise ValueError('unsupported QoS/GRES combination')
     return dict(profile)
 
@@ -72,7 +74,7 @@ def inspect_deployment(root, profile, *, owner_token):
     import json
     import platform
     from pathlib import Path
-    from .artifacts import claim_writer, staging_path, publish_lock, complete_temporary
+    from .artifacts import _inside,claim_writer, staging_path, publish_lock, complete_temporary
     from .config import verified_configuration
     root = Path(root).resolve()
     if not isinstance(profile, dict) or not {'profile'} <= set(profile) or set(profile) - {'profile', 'evidence'}:
@@ -90,8 +92,8 @@ def inspect_deployment(root, profile, *, owner_token):
     result['storage']=inspect_storage(root)
     import hashlib
     version=hashlib.sha256(json.dumps(result,sort_keys=True,separators=(',', ':')).encode()).hexdigest()
-    target = root / 'deployment' / 'preflight'
-    if (target/'lock.json').exists():target=target/'inspections'/version
+    target = _inside(root,'deployment/preflight')
+    if (target/'lock.json').exists():target=_inside(root,f'deployment/preflight/inspections/{version}')
     token = claim_writer(target, 'deployment-preflight', token=owner_token, resume=(target/'.writer').exists())
     try:
         path = staging_path(target, token) / 'preflight.json'
@@ -291,3 +293,31 @@ def audit_prompts(tokenizer, prompts):
             if len(tokens) > 77:
                 overflow.add(role)
     return {'records': records, 'overflow_roles': sorted(overflow)}
+
+
+def audit_model_prompts(root,model_lock,*,owner_token):
+    import csv,hashlib,json
+    from pathlib import Path
+    from .artifacts import _inside,publish_records,sha256_file,verify_lock
+    from .config import METHODS
+    from .bindings import encoded
+    if not isinstance(owner_token,str) or not owner_token:raise ValueError('owner token required')
+    root=Path(root).resolve();path=_inside(root,model_lock);model=verify_lock(path,boundary=root)
+    if model['identity']!='sd15-snapshot' or 'model.json' not in model['files']:raise ValueError('locked SD1.5 tokenizer required')
+    metadata=json.loads((path.parent/'model.json').read_text())
+    if metadata.get('family')!='stable-diffusion-v1-5':raise ValueError('SD1.5 family mismatch')
+    snapshot=_inside(path.parent,metadata['snapshot'])
+    files={name.removeprefix(metadata['snapshot']+'/'):digest for name,digest in model['files'].items() if name.startswith(metadata['snapshot']+'/')}
+    verify_snapshot(snapshot,{'repository':metadata['repository'],'revision':metadata['revision'],'files':files})
+    data=root/'splits/lock.json';locked_data=verify_lock(data,boundary=root)
+    if 'class_groups.csv' not in locked_data['files']:raise ValueError('locked country mapping required')
+    with (data.parent/'class_groups.csv').open(encoding='utf-8',newline='') as stream:names=[row['class_name'] for row in csv.DictReader(stream)]
+    from transformers import CLIPTokenizer
+    tokenizer=CLIPTokenizer.from_pretrained(str(snapshot/'tokenizer'),local_files_only=True)
+    prompts={'base':['',*[METHODS['diffusion']['prompt'].format(country_name=name) for name in names]],
+             'geo':[METHODS['geo']['negative_prompt'],*[METHODS['geo']['prompt'].format(country_name=name) for name in names]]}
+    result=audit_prompts(tokenizer,prompts)
+    record={'status':'observed','model_sha256':sha256_file(path),'templates':{key:METHODS[key] for key in ('diffusion','geo')},**result}
+    content=encoded(record);version=hashlib.sha256(content).hexdigest()
+    return publish_records(root,f'deployment/prompt_audits/{version}','prompt-audit',{'audit.json':content},
+        {model_lock:sha256_file(path),data.relative_to(root).as_posix():sha256_file(data)},owner_token=owner_token)

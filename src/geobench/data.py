@@ -261,6 +261,7 @@ def _prepare_data(dataset_root, root, *, owner_token=None, configuration=None):
         raise ValueError('owner token must be a nonempty string')
     owner = owner_token or secrets.token_hex(32)
     def acquire(destination, identity, role):
+        if not destination.resolve().is_relative_to(root):raise ValueError('artifact destination escapes root')
         token = hashlib.sha256((role + '\0' + owner).encode('utf-8')).hexdigest()
         if (destination / '.writer').exists():
             if owner_token is None:
@@ -366,7 +367,7 @@ def publish_readiness(dataset_root, root, records, evidence_files, *, owner_toke
         dependencies = {'deployment/private_site/lock.json': sha256_file(site_lock)}
         _verify_publication_readiness(root, fingerprint, dataset_root,
                                       _pending=(pending, {'identity':'data-readiness','files':dict.fromkeys(files), 'dependencies':dependencies}))
-        destination = root / 'deployment/data_readiness'
+        destination = _inside(root,'deployment/data_readiness')
         with active_writer(root):
             token = claim_writer(destination, 'data-readiness', token=owner_token,
                                  resume=(destination / '.writer').exists())

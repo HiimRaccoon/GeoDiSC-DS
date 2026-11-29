@@ -11,11 +11,12 @@ from .images import classifier_geometry, decode, decoded_pixel_sha256, normalize
 
 
 class ImageDataset(Dataset):
-    def __init__(self, rows, dataset_root, artifact_root, *, groups=None, mixup=False):
+    def __init__(self, rows, dataset_root, artifact_root, *, groups=None, mixup=False, metadata=False):
         self.dataset_root = Path(dataset_root).resolve(strict=True)
         self.artifact_root = Path(artifact_root).resolve(strict=True)
         self.rows = []
         self.mixup = mixup
+        self.metadata = metadata
         self.groups = {}
         if mixup:
             if groups is None:
@@ -64,6 +65,8 @@ class ImageDataset(Dataset):
             n_original, n_train = self.groups[label]
             return {'images':image, 'labels':label, 'image_id':image_id, 'sample_type':kind,
                     'n_original':n_original, 'n_train':n_train}
+        if self.metadata:
+            return {'images':normalize_classifier(image),'labels':label,'image_id':image_id,'sample_type':kind}
         return normalize_classifier(image), label
 
     def real_pool(self, labels):
@@ -149,4 +152,4 @@ def load_locked_datasets(root, dataset_root, data_lock, pool_lock, *, mixup=Fals
         if 'class_groups.csv' not in data['files']:
             raise ValueError('class groups not locked')
         groups = read(data_lock.parent / 'class_groups.csv')
-    return ImageDataset(train, dataset_root, root, groups=groups, mixup=mixup), ImageDataset(val, dataset_root, root)
+    return ImageDataset(train, dataset_root, root, groups=groups, mixup=mixup, metadata=True), ImageDataset(val, dataset_root, root)

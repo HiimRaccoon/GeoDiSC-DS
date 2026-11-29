@@ -104,6 +104,16 @@ def test_checkpoint_has_version_and_rejects_unrecognized_schema(tmp_path):
         train_epochs(model,train,val,{'tail':[0,1]},generator,tmp_path,identity='fixture')
 
 
+def test_checkpoint_temporary_hardlink_cannot_overwrite_external_content(tmp_path):
+    import os
+    from geobench.training import _atomic_checkpoint
+    protected=tmp_path/'protected';protected.write_bytes(b'original content')
+    destination=tmp_path/'last_checkpoint.pt'
+    os.link(protected,tmp_path/'last_checkpoint.pt.staging')
+    with pytest.raises(ValueError,match='linked'):_atomic_checkpoint(destination,{'model':torch.ones(1)})
+    assert protected.read_bytes()==b'original content' and not destination.exists()
+
+
 def test_a4_training_mixes_anchor_metadata_before_normalization(tmp_path, monkeypatch):
     from torch.utils.data import Dataset
     import geobench.augmentation.mixup as mixing

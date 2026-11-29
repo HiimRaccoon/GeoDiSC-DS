@@ -40,7 +40,8 @@ def test_initializations_are_frozen_per_seed_with_runtime_dependencies(tmp_path,
     torch.save(TinyNet().state_dict(),stage/'weights.pt')
     model_lock=publish_lock(weights,{'identity':'classifier-weights','files':['weights.pt'],'dependencies':{},'claim':token})
     runtime=tmp_path/'runtime';token=claim_writer(runtime,'shared-runtime');stage=staging_path(runtime,token)
-    (stage/'runtime.json').write_text(json.dumps({'weights':'models/efficientnet/weights.pt','weights_sha256':sha256_file(weights/'weights.pt')}))
+    from runtime_evidence import runtime_receipt
+    (stage/'runtime.json').write_text(json.dumps(runtime_receipt(weights='models/efficientnet/weights.pt',weights_sha256=sha256_file(weights/'weights.pt'))))
     runtime_lock=publish_lock(runtime,{'identity':'shared-runtime','files':['runtime.json'],'dependencies':{'models/efficientnet/lock.json':sha256_file(model_lock)},'artifact_root':tmp_path,'claim':token})
     index=create_initializations(tmp_path,owner_token='fixture')
     assert len(verify_lock(index,boundary=tmp_path)['dependencies']) == 3

@@ -32,3 +32,10 @@ def test_tuning_protocol_freezes_nine_shared_run_identities(tmp_path):
             assert descriptor['dependencies']['pool']['identity']==f'candidate-pool:{strength}'
     with pytest.raises(ValueError): resolve_tuning(tmp_path,.4,42)
     assert prepare_tuning(tmp_path,owner_token='fixture')==lock
+    from geobench.training import train_tuning
+    outside=tmp_path.parent/(tmp_path.name+'-escaped');outside.mkdir()
+    parent=tmp_path/'tuning/E2/strength_0.25';parent.mkdir()
+    try:(parent/'seed_42').symlink_to(outside,target_is_directory=True)
+    except OSError:pytest.skip('directory symlinks unavailable')
+    with pytest.raises(ValueError,match='escapes'):train_tuning(tmp_path,.25,42,owner_token='fixture')
+    assert not (outside/'.writer').exists()

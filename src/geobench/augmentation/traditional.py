@@ -135,7 +135,7 @@ def generate_e1(root, *, dataset_root=None, owner_token=None):
     train_pixels = {row['decoded_pixel_sha256'] for row in train}
     holdout_files = {row['sha256'] for row in val + test}
     holdout_pixels = {row['decoded_pixel_sha256'] for row in val + test}
-    target = root/'augmentation/E1'
+    target = _inside(root,'augmentation/E1')
     identity = 'e1-generation'
     token_value = hashlib.sha256(('e1\0'+owner_token).encode()).hexdigest()
     with active_writer(root):
@@ -272,7 +272,7 @@ def generate_e1(root, *, dataset_root=None, owner_token=None):
             generation_lock = publish_lock(target,{'identity':identity,'files':files,'dependencies':{'splits/lock.json':sha256_file(data_lock),'pools/E0/pool_lock.json':sha256_file(e0_lock)},'artifact_root':root,'claim':token})
         finally:
             token.close()
-        pool = root/'pools/E1'
+        pool = _inside(root,'pools/E1')
         pool_token_value = hashlib.sha256(('e1-pool\0'+owner_token).encode()).hexdigest()
         pool_token = claim_writer(pool, 'e1', token=pool_token_value, resume=(pool/'.writer').exists())
         try:

@@ -43,6 +43,8 @@ def create_initializations(root, *, owner_token):
     if runtime['identity'] != 'shared-runtime' or 'runtime.json' not in runtime['files']:
         raise ValueError('invalid shared runtime lock')
     metadata = json.loads((runtime_path.parent/'runtime.json').read_text(encoding='utf-8'))
+    from .deployment import validate_runtime_environment
+    validate_runtime_environment(metadata,include_device=False)
     model_lock_path = root/'models/efficientnet/lock.json'
     model_lock = verify_lock(model_lock_path,boundary=root)
     if model_lock['identity'] != 'classifier-weights' or runtime['dependencies'].get('models/efficientnet/lock.json') != sha256_file(model_lock_path):
@@ -54,7 +56,7 @@ def create_initializations(root, *, owner_token):
     paths = []
     with active_writer(root):
         for seed in (42,123,2026):
-            target = root/'initializations'/f'seed_{seed}'
+            target = _inside(root,f'initializations/seed_{seed}')
             identity = f'initialization:{seed}'
             token_value = hashlib.sha256((identity+'\0'+owner_token).encode()).hexdigest()
             token = claim_writer(target,identity,token=token_value,resume=(target/'.writer').exists())
@@ -71,7 +73,7 @@ def create_initializations(root, *, owner_token):
                 paths.append(lock)
             finally:
                 token.close()
-        index_root = root/'initializations'
+        index_root = _inside(root,'initializations')
         index_token_value = hashlib.sha256(('initializations\0'+owner_token).encode()).hexdigest()
         index_token = claim_writer(index_root, 'initializations', token=index_token_value,
                                    resume=(index_root/'.writer').exists())
