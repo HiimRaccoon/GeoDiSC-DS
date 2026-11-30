@@ -132,7 +132,7 @@ def inspect_site(root,*,owner_token):
         {path.relative_to(root).as_posix():sha256_file(path)},owner_token=owner_token)
 
 
-def probe_gpu(root, role):
+def probe_gpu(root, role,*,receipt_id=None):
     """Invoke a shared provider only from a scheduler allocation."""
     import importlib
     import os
@@ -147,7 +147,7 @@ def probe_gpu(root, role):
         raise RuntimeError(f'{role} shared provider is not available') from exc
     if not hasattr(provider, 'probe_gpu'):
         raise RuntimeError(f'{role} shared probe provider is not available')
-    return provider.probe_gpu(root)
+    return provider.probe_gpu(root,**({'receipt_id':receipt_id} if receipt_id is not None else {}))
 
 
 def inspect_environment(packages):
@@ -296,7 +296,24 @@ def _verify_probe(root,role,record,probe_path,profile):
     observations=observed.get('observations')
     if not isinstance(observations,list) or not observations or any(not isinstance(row,dict) for row in observations):raise ValueError('probe workload missing')
     if role=='diffusion':
-        expected_work={(w,h,strength,variant) for w,h in ((1536,662),(1030,703)) for strength in (.25,.35,.5) for variant in ('A2','A3')}
+        variants=('A2','A3');audit=observed.get('prompt_audit')
+        if audit is not None:
+            from .config import METHODS
+            prompts={('base',text) for text in ['',*[METHODS['diffusion']['prompt'].format(country_name=name) for name in countries.values()]]}
+            prompts|={('geo',text) for text in [METHODS['geo']['negative_prompt'],*[METHODS['geo']['prompt'].format(country_name=name) for name in countries.values()]]}
+            if not isinstance(audit,dict) or not isinstance(audit.get('records'),list):raise ValueError('probe prompt audit missing')
+            rendered=[];overflow=set()
+            for row in audit['records']:
+                if (not isinstance(row,dict) or not isinstance(row.get('token_ids'),list)
+                        or any(type(token) is not int for token in row['token_ids']) or row.get('count')!=len(row['token_ids'])
+                        or (row.get('role'),row.get('text')) not in prompts):
+                    raise ValueError('probe prompt token evidence mismatch')
+                rendered.append((row['role'],row['text']))
+                if row['count']>77:overflow.add(row['role'])
+            if (len(rendered)!=len(prompts) or set(rendered)!=prompts or audit.get('overflow_roles')!=sorted(overflow) or 'base' in overflow):
+                raise ValueError('probe base prompt audit incomplete or overflowing')
+            if 'geo' in overflow:variants=('A2',)
+        expected_work={(w,h,strength,variant) for w,h in ((1536,662),(1030,703)) for strength in (.25,.35,.5) for variant in variants}
         coverage=[]
         for row in observations:
             source=sources.get(row.get('source_id'))
@@ -313,7 +330,8 @@ def _verify_probe(root,role,record,probe_path,profile):
                     or row.get('confuser_country') not in countries.values() or row['confuser_country']==row['country'] or not positive(row.get('seconds'))):
                 raise ValueError('probe native geometry or guidance workload mismatch')
             coverage.append((w,h,strength,row.get('variant')))
-        if len(coverage)!=12 or set(coverage)!=expected_work or observed['measured_examples']!=12:raise ValueError('probe diffusion coverage incomplete')
+        if len(coverage)!=len(expected_work) or set(coverage)!=expected_work or observed['measured_examples']!=len(expected_work):raise ValueError('probe diffusion coverage incomplete')
+        return 'A3' in variants
     elif role=='classifier':
         coverage=[]
         for row in observations:
@@ -392,13 +410,16 @@ def assess_readiness(root, evidence,*,expected_profile=None,expected_roles=None)
     profiles={role:validate_profile(profile) for role,profile in profiles.items()}
     if probes and expected_profile is not None and expected_roles is None and expected_profile!=site.get('profile'):
         raise ValueError('requested GPU profile differs from verified site profile')
+    geo_verified=False
     for role,record,path in probes:
         profile=profiles.get(role,site.get('profile'))
         if expected_profile is not None and expected_roles is not None and role in expected_roles and expected_profile!=profile:
             raise ValueError('requested GPU profile differs from verified role profile')
-        _verify_probe(root,role,record,path,profile)
-    return {'checks': checks, 'roles': {role: all(checks[key] == 'verified' for key in requirements)
-                                      for role, requirements in ROLE_REQUIREMENTS.items()}}
+        covered=_verify_probe(root,role,record,path,profile)
+        if role=='diffusion':geo_verified=covered
+    roles={role:all(checks[key]=='verified' for key in requirements) for role,requirements in ROLE_REQUIREMENTS.items()}
+    roles['diffusion_geo']=roles['diffusion'] and geo_verified
+    return {'checks':checks,'roles':roles}
 
 
 def audit_prompts(tokenizer, prompts):

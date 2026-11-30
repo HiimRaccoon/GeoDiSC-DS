@@ -1,6 +1,6 @@
 # GeoLocation Geo-DiSC-DS Implementation Plan
 
-> **Workflow:** Implement T01–T11 in dependency order or interleave independent work; complete local fixture and integration tests before deployment. This review revision ends after local verification, commit and push. UIT deployment is deferred; full scientific execution requires separate approval.
+> **Workflow:** Implement T01–T11 in dependency order or interleave independent work; complete local fixture and integration tests before deployment. Independent UIT deployment verification is authorized. DINOv3-dependent stages stay pending while gated access is awaiting approval; full scientific execution requires separate approval.
 
 **Goal:** Xây benchmark tái lập được cho E0, E1E2 và E3-A1–A4, chạy trên UIT Slurm và xuất đầy đủ evidence/results theo các specs đã chốt.
 
@@ -10,7 +10,7 @@
 
 **Spec:** [Master Markdown](GeoLocation_Benchmark__E0_E1E2_E3_Implementation_Ready.md), [Common v1.4](specs/00_common.md), [E0 v1.2](specs/01_E0_original.md), [E1E2 v1.3](specs/02_E1E2_hybrid_baseline.md), [E3 v1.2](specs/03_E3_geodisc_ds.md), [Evaluation v1.2](specs/04_evaluation.md).
 
-**Status:** The 2026-11-30 protocol and review follow-ups passed the final-source regression: **351 tests**, with evidence in `tasks.md`. The historical base at `6f8a070` had 219 tests. Deployment verification and scientific execution remain separate and require actual evidence. No UIT deployment or scientific jobs are authorized by this review revision.
+**Status:** The 2026-11-30 protocol and review follow-ups passed the final-source regression: **351 tests**, with evidence in `tasks.md`. The historical base at `6f8a070` had 219 tests. Deployment verification and scientific execution remain separate and require actual evidence. Subsequent deployment authorization permits independent CPU/GPU smoke and verification only; scientific benchmark runs remain separately gated.
 
 ## Global Constraints
 

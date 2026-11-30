@@ -182,6 +182,8 @@ def _submit_array(root,manifest,profile,*,site_lock,owner_token,kind,afterok,rep
         if kind=='cpu' and command in ('train','train-tuning','evaluate','generate-e2','generate-e3','mine-confusers','probe-gpu','freeze-runtime'):
             raise ValueError('GPU command requires a GPU allocation')
         if role is not None and not roles[role]:raise ValueError(f'{role} deployment verification incomplete')
+        if command=='generate-e3' and _argument_value(task['argv'],'--variant')=='A3' and not roles.get('diffusion_geo',False):
+            raise ValueError('Geo diffusion deployment verification incomplete')
     maximum=evidence.get('array_max_tasks');concurrency=evidence.get('array_concurrency')
     if (type(maximum) is not int or type(concurrency) is not int or maximum<1 or concurrency<1
             or len(tasks)>maximum or concurrency>maximum):raise ValueError('verified array limits required')

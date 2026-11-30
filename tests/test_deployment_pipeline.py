@@ -57,7 +57,8 @@ def test_site_inspection_uses_private_inputs_and_read_only_commands(tmp_path,mon
 
 
 @pytest.mark.parametrize('drift',[False,True])
-def test_runtime_freeze_binds_disposable_probe_model_environment_and_source(tmp_path,monkeypatch,drift):
+@pytest.mark.parametrize('explicit',[False,True])
+def test_runtime_freeze_binds_disposable_probe_model_environment_and_source(tmp_path,monkeypatch,drift,explicit):
     import torch
     from geobench.artifacts import publish_records
     from geobench.deployment import freeze_runtime
@@ -79,18 +80,46 @@ def test_runtime_freeze_binds_disposable_probe_model_environment_and_source(tmp_
     from geobench.config import verified_configuration
     measured=capture_runtime()
     if drift:measured['environment']['packages']['torch']['version']='different'
-    publish_records(root,'deployment/probes/classifier','probe:classifier',{'probe.json':json.dumps({
+    relative='deployment/probes/classifier/observations/mig7-smoke' if explicit else 'deployment/probes/classifier'
+    probe=publish_records(root,relative,'probe:classifier',{'probe.json':json.dumps({
         'role':'classifier','state_discarded':True,'job_id':'fixture','max_memory_bytes':1024,
         'execution_runtime':measured,'configuration_sha256':verified_configuration()['sha256']}).encode()},
         {model.relative_to(root).as_posix():sha256_file(model)},owner_token='fixture')
+    kwargs={'probe_lock':probe.relative_to(root).as_posix()} if explicit else {}
+    if explicit:
+        publish_records(root,'deployment/probes/classifier','probe:classifier',{'probe.json':b'{"stale":true}'},{},owner_token='fixture')
     if drift:
-        with pytest.raises(ValueError,match='runtime'):freeze_runtime(root,owner_token='fixture')
+        with pytest.raises(ValueError,match='runtime'):freeze_runtime(root,owner_token='fixture',**kwargs)
         return
-    lock=freeze_runtime(root,owner_token='fixture')
+    lock=freeze_runtime(root,owner_token='fixture',**kwargs)
     record=json.loads((lock.parent/'runtime.json').read_text())
     assert record['weights_sha256']==sha256_file(source/'weights.pth') and record['code_sha256']['training.py']
     assert {'pip_freeze.txt','conda_explicit.txt'}<=set(verify_lock(lock,boundary=root)['files'])
     assert (lock.parent/'pip_freeze.txt').read_text()=='fixture export'
+    assert record['probe_lock']==probe.relative_to(root).as_posix() and record['probe_sha256']==sha256_file(probe)
+    assert verify_lock(lock,boundary=root)['dependencies'][probe.relative_to(root).as_posix()]==sha256_file(probe)
+
+
+def test_probe_cli_forwards_explicit_receipt_and_runtime_selection(tmp_path,monkeypatch):
+    from geobench.cli import main
+    calls=[]
+    monkeypatch.setenv('GEOBENCH_OWNER_TOKEN','fixture')
+    monkeypatch.setattr('geobench.preflight.probe_gpu',lambda root,role,**kwargs:calls.append(('probe',role,kwargs)))
+    monkeypatch.setattr('geobench.deployment.freeze_runtime',lambda root,**kwargs:calls.append(('runtime',kwargs)))
+    main(['probe-gpu','--root',str(tmp_path),'--role','classifier','--receipt-id','mig7-smoke'])
+    main(['freeze-runtime','--root',str(tmp_path),'--probe-lock','deployment/probes/classifier/observations/mig7-smoke/lock.json'])
+    assert calls==[('probe','classifier',{'receipt_id':'mig7-smoke'}),('runtime',{
+        'owner_token':'fixture','probe_lock':'deployment/probes/classifier/observations/mig7-smoke/lock.json'})]
+
+
+def test_runtime_freeze_requires_explicit_selection_when_versioned_receipts_exist(tmp_path):
+    from geobench.artifacts import publish_records
+    from geobench.deployment import freeze_runtime
+    publish_records(tmp_path,'models/efficientnet','classifier-weights',{'model.json':b'{}'},{},owner_token='fixture')
+    for relative in ('deployment/probes/classifier','deployment/probes/classifier/observations/new-profile'):
+        publish_records(tmp_path,relative,'probe:classifier',{'probe.json':b'{}'},{},owner_token='fixture')
+    with pytest.raises(ValueError,match='explicit.*probe'):
+        freeze_runtime(tmp_path,owner_token='fixture')
 
 
 @pytest.mark.parametrize('field',['code_sha256','environment','device','cuda','cudnn','driver_version','device_memory_bytes'])

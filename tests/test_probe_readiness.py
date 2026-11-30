@@ -110,3 +110,30 @@ def test_diffusion_readiness_checks_observed_geometry_labels_and_guidance(tmp_pa
         else:row['variant']='E2'
     evidence,_=evidence_fixture(tmp_path,monkeypatch,'diffusion',change=change)
     with pytest.raises(ValueError):assess_readiness(tmp_path,evidence)
+
+
+@pytest.mark.parametrize('geo_overflow',[False,True])
+def test_geo_prompt_overflow_only_blocks_geo_diffusion_readiness(tmp_path,monkeypatch,geo_overflow):
+    from geobench.config import METHODS
+    def change(probe,record,deps):
+        prompts={'base':['',*[METHODS['diffusion']['prompt'].format(country_name=name) for name in ('a','b')]],
+                 'geo':[METHODS['geo']['negative_prompt'],*[METHODS['geo']['prompt'].format(country_name=name) for name in ('a','b')]]}
+        probe['prompt_audit']={'overflow_roles':['geo'] if geo_overflow else [],'records':[
+            {'role':role,'text':text,'count':80 if role=='geo' and geo_overflow else 3,
+             'token_ids':list(range(80 if role=='geo' and geo_overflow else 3))}
+            for role,texts in prompts.items() for text in texts]}
+        if geo_overflow:
+            probe['observations']=[row for row in probe['observations'] if row['variant']=='A2']
+            probe['measured_examples']=6;probe['examples_per_second']=.5
+    evidence,profile=evidence_fixture(tmp_path,monkeypatch,'diffusion',change=change)
+    roles=assess_readiness(tmp_path,evidence,expected_profile=profile)['roles']
+    assert roles['diffusion'] and roles['diffusion_geo'] is (not geo_overflow)
+
+
+def test_partial_diffusion_coverage_cannot_claim_geo_scope_without_prompt_audit(tmp_path,monkeypatch):
+    def change(probe,record,deps):
+        probe['observations']=[row for row in probe['observations'] if row['variant']=='A2']
+        probe['measured_examples']=6;probe['examples_per_second']=.5
+    evidence,_=evidence_fixture(tmp_path,monkeypatch,'diffusion',change=change)
+    with pytest.raises(ValueError,match='coverage'):
+        assess_readiness(tmp_path,evidence)

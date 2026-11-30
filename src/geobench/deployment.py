@@ -91,13 +91,18 @@ def stage_model(root,role,snapshot,descriptor,*,owner_token,cache_root=None):
         finally:token.close()
 
 
-def freeze_runtime(root,*,owner_token):
+def freeze_runtime(root,*,owner_token,probe_lock=None):
     """Freeze actual identities only after the disposable classifier probe."""
     import os,subprocess,sys,torch
     root=Path(root).resolve();model_path=root/'models/efficientnet/lock.json';model=verify_lock(model_path,boundary=root)
     if model['identity']!='classifier-weights' or 'model.json' not in model['files']:raise ValueError('classifier weights receipt required')
     metadata=json.loads((model_path.parent/'model.json').read_text())
-    probe_path=root/'deployment/probes/classifier/lock.json';probe=verify_lock(probe_path,boundary=root)
+    if probe_lock is None:
+        if any((root/'deployment/probes/classifier/observations').glob('*/lock.json')):
+            raise ValueError('explicit classifier probe_lock required when versioned receipts exist')
+        probe_lock='deployment/probes/classifier/lock.json'
+    if not isinstance(probe_lock,str) or not probe_lock:raise ValueError('classifier probe_lock must be explicit')
+    probe_path=_inside(root,probe_lock);probe=verify_lock(probe_path,boundary=root)
     if probe['identity']!='probe:classifier' or 'probe.json' not in probe['files']:raise ValueError('shared classifier probe required')
     observed=json.loads((probe_path.parent/'probe.json').read_text())
     if (observed.get('role')!='classifier' or observed.get('state_discarded') is not True or not observed.get('job_id')
@@ -120,7 +125,8 @@ def freeze_runtime(root,*,owner_token):
     if not driver:raise ValueError('GPU driver identity unresolved')
     runtime={'configuration':config,'environment':environment,'device':torch.cuda.get_device_name(),
              'device_memory_bytes':torch.cuda.get_device_properties(0).total_memory,
-             'cuda':torch.version.cuda,'cudnn':torch.backends.cudnn.version(),'probe_sha256':sha256_file(probe_path),
+             'cuda':torch.version.cuda,'cudnn':torch.backends.cudnn.version(),'probe_lock':probe_path.relative_to(root).as_posix(),
+             'probe_sha256':sha256_file(probe_path),
              'driver_version':driver,
              'weights':(model_path.parent/metadata['weights']).relative_to(root).as_posix(),'weights_sha256':metadata['weights_sha256'],
              'code_sha256':{path.relative_to(package_root).as_posix():sha256_file(path) for path in sorted(package_root.rglob('*.py'))}}

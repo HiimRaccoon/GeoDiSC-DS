@@ -63,6 +63,27 @@ def test_submission_constrains_profiles_only_for_consumed_roles(scheduler,tmp_pa
     assert assessed[0].get('expected_roles')==roles
 
 
+@pytest.mark.parametrize('argv',[
+    ['generate-e2'],['generate-e3','--variant','A1'],['generate-e3','--variant','A2'],
+    ['generate-e3','--variant','A3'],['generate-e3','--variant=A3'],
+])
+def test_geo_readiness_only_gates_a3_generation_submission(scheduler,tmp_path,monkeypatch,argv):
+    _,site,calls,_,profile,_=scheduler
+    monkeypatch.setattr('geobench.preflight.assess_readiness',lambda *args,**kwargs:{
+        'roles':{'classifier':True,'diffusion':True,'diffusion_geo':False,'dino':True}})
+    array=freeze_array(tmp_path,'geo-role',[{'id':'generation','argv':argv,'dependencies':{},'outputs':['generated/lock.json']}],owner_token='fixture')
+    from geobench.slurm import submit_array
+    def submit():
+        return submit_array(tmp_path,array.relative_to(tmp_path).as_posix(),profile,
+            site_lock=site().relative_to(tmp_path).as_posix(),owner_token='fixture',scientific_approved=True)
+    if 'A3' in argv or '--variant=A3' in argv:
+        with pytest.raises(ValueError,match='Geo'):submit()
+        assert not calls
+    else:
+        submit()
+        assert any(call[0]=='sbatch' for call in calls)
+
+
 def test_duplicate_submission_requires_explicit_recovery(scheduler):
     submit,site,calls,*_=scheduler
     first=submit()

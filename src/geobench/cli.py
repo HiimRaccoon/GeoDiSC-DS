@@ -59,12 +59,14 @@ def main(argv=None):
     mining.add_argument('--model-lock',required=True)
     probe=commands.add_parser('probe-gpu');probe.add_argument('--root',required=True,type=Path)
     probe.add_argument('--role',required=True,choices=('classifier','diffusion','dino'))
+    probe.add_argument('--receipt-id')
     specs=commands.add_parser('freeze-specs');specs.add_argument('--root',required=True,type=Path)
     materialize=commands.add_parser('stage-model');materialize.add_argument('--root',required=True,type=Path)
     materialize.add_argument('--role',required=True,choices=('classifier','diffusion','dino'))
     materialize.add_argument('--snapshot',required=True,type=Path);materialize.add_argument('--descriptor',required=True,type=Path)
     materialize.add_argument('--cache-root',type=Path)
     runtime=commands.add_parser('freeze-runtime');runtime.add_argument('--root',required=True,type=Path)
+    runtime.add_argument('--probe-lock')
     site=commands.add_parser('inspect-site');site.add_argument('--root',required=True,type=Path)
     audit=commands.add_parser('audit-prompts');audit.add_argument('--root',required=True,type=Path);audit.add_argument('--model-lock',required=True)
     probe_input=commands.add_parser('prepare-probe');probe_input.add_argument('--root',required=True,type=Path)
@@ -161,7 +163,7 @@ def main(argv=None):
         for path in freeze_specs(args.root,owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN')): print(path)
     elif args.command == 'probe-gpu':
         from .preflight import probe_gpu
-        print(probe_gpu(args.root,args.role))
+        print(probe_gpu(args.root,args.role,**({'receipt_id':args.receipt_id} if args.receipt_id is not None else {})))
     elif args.command == 'prepare-probe':
         from .deployment import prepare_probe
         print(prepare_probe(args.root,args.role,args.model_lock,owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN')))
@@ -173,7 +175,8 @@ def main(argv=None):
                           owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN')))
     elif args.command == 'freeze-runtime':
         from .deployment import freeze_runtime
-        print(freeze_runtime(args.root,owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN')))
+        print(freeze_runtime(args.root,owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN'),
+                            **({'probe_lock':args.probe_lock} if args.probe_lock is not None else {})))
     elif args.command == 'inspect-site':
         from .preflight import inspect_site
         print(inspect_site(args.root,owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN')))

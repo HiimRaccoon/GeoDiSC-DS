@@ -1,4 +1,5 @@
 /data/
+/.uit/
 /.agents/
 /.local_deps/
 /.pytest_cache/

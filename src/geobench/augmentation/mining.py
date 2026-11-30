@@ -2,10 +2,10 @@
 import torch
 
 
-def probe_gpu(root):
+def probe_gpu(root,*,receipt_id=None):
     import os
     from ..probes import run_probe
-    return run_probe(root,'dino',owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN'))
+    return run_probe(root,'dino',owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN'),receipt_id=receipt_id)
 
 
 def mine_confusers(features, labels):

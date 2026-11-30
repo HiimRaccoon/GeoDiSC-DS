@@ -7,7 +7,7 @@ from geobench.images import decoded_pixel_sha256
 from geobench.config import METHODS
 
 
-def diffusion_inputs(tmp_path,monkeypatch,*,missing_size=False):
+def diffusion_inputs(tmp_path,monkeypatch,*,missing_size=False,geo_overflow=False,base_overflow=False):
     root=tmp_path/'artifacts';dataset=tmp_path/'dataset';dataset.mkdir()
     def publish(relative,identity,files,dependencies=None):
         return publish_records(root,relative,identity,files,dependencies or {},owner_token='fixture')
@@ -33,7 +33,11 @@ def diffusion_inputs(tmp_path,monkeypatch,*,missing_size=False):
     monkeypatch.setattr('geobench.deployment.capture_runtime',lambda **kwargs:{'environment':{'packages':{}},'cuda':'12',
         'cudnn':1,'code_sha256':{'probes.py':'a'*64},'device':'fixture GPU','device_memory_bytes':4096,'driver_version':'fixture'})
     monkeypatch.setattr('geobench.deployment.capture_allocation',lambda:{'job_id':'123','account':'uit'},raising=False)
-    monkeypatch.setattr('geobench.augmentation.diffusion._load_runtime',lambda snapshot:{})
+    def tokenizer(text,*,truncation):
+        assert truncation is False
+        geo=text.startswith(('Realistic','illustration'))
+        return {'input_ids':list(range(80 if (geo and geo_overflow) or (not geo and base_overflow) else 3))}
+    monkeypatch.setattr('geobench.augmentation.diffusion._load_runtime',lambda snapshot:{'tokenizer':tokenizer})
     def generate(image,country,strength,**kwargs):
         # The shared provider boundary must receive the actual source label.
         assert country==('b' if image.size==(1536,662) else 'a')
@@ -63,6 +67,52 @@ def test_diffusion_probe_refuses_missing_native_size(tmp_path,monkeypatch):
     from geobench.probes import run_probe
     root=diffusion_inputs(tmp_path,monkeypatch,missing_size=True)
     with pytest.raises(ValueError,match='native'):run_probe(root,'diffusion',owner_token='fixture')
+
+
+def test_geo_overflow_preserves_base_diffusion_probe_and_full_token_evidence(tmp_path,monkeypatch):
+    from geobench.probes import run_probe
+    root=diffusion_inputs(tmp_path,monkeypatch,geo_overflow=True)
+    lock=run_probe(root,'diffusion',owner_token='fixture')
+    result=json.loads((lock.parent/'probe.json').read_text())
+    assert result['measured_examples']==6 and {row['variant'] for row in result['observations']}=={'A2'}
+    assert result['prompt_audit']['overflow_roles']==['geo']
+    geo=[row for row in result['prompt_audit']['records'] if row['role']=='geo']
+    assert len(geo)==3 and all(row['count']==80 and row['token_ids']==list(range(80)) for row in geo)
+
+
+def test_base_overflow_still_blocks_diffusion_probe(tmp_path,monkeypatch):
+    from geobench.probes import run_probe
+    root=diffusion_inputs(tmp_path,monkeypatch,base_overflow=True)
+    with pytest.raises(ValueError,match='base.*prompt'):
+        run_probe(root,'diffusion',owner_token='fixture')
+
+
+@pytest.mark.parametrize('receipt_id',[None,'mig7-141-smoke-2'])
+def test_probe_rerun_preserves_earlier_receipts_and_binds_new_allocation(tmp_path,monkeypatch,receipt_id):
+    from geobench.probes import run_probe
+    from geobench.artifacts import verify_lock
+    root=diffusion_inputs(tmp_path,monkeypatch)
+    legacy=publish_records(root,'deployment/probes/diffusion','probe:diffusion',{'probe.json':b'{"legacy":true}'},{},owner_token='fixture')
+    legacy_hash=sha256_file(legacy)
+    first=run_probe(root,'diffusion',owner_token='fixture')
+    first_hash=sha256_file(first)
+    monkeypatch.setenv('SLURM_JOB_ID','124')
+    monkeypatch.setattr('geobench.deployment.capture_allocation',lambda:{'job_id':'124','account':'uit','gres':'gpu:7g.141gb:1','memory':'128G'})
+    second=run_probe(root,'diffusion',owner_token='fixture',receipt_id=receipt_id)
+    assert second!=first and first!=legacy
+    assert sha256_file(legacy)==legacy_hash and sha256_file(first)==first_hash
+    assert verify_lock(first,boundary=root)['identity']==verify_lock(second,boundary=root)['identity']=='probe:diffusion'
+    observed=json.loads((second.parent/'probe.json').read_text())
+    assert observed['job_id']=='124' and observed['allocation']['gres']=='gpu:7g.141gb:1'
+    assert first.parent.parent==second.parent.parent==root/'deployment/probes/diffusion/observations'
+    if receipt_id is not None:assert second.parent.name==receipt_id
+
+
+@pytest.mark.parametrize('receipt_id',['../outside','/outside','',7])
+def test_probe_receipt_id_must_be_one_safe_path_component(tmp_path,receipt_id):
+    from geobench.probes import run_probe
+    with pytest.raises(ValueError,match='receipt'):
+        run_probe(tmp_path,'diffusion',owner_token='fixture',receipt_id=receipt_id)
 
 
 def test_dino_probe_calls_shared_extractor_and_records_observed_evidence(tmp_path,monkeypatch):

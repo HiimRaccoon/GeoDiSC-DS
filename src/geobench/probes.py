@@ -11,9 +11,12 @@ from .config import METHODS,verified_configuration
 from .images import decode
 
 
-def run_probe(root,role,*,owner_token):
+def run_probe(root,role,*,owner_token,receipt_id=None):
+    import hashlib,re
     if role not in ('classifier','diffusion','dino'):raise ValueError('unknown probe role')
     if not isinstance(owner_token,str) or not owner_token:raise ValueError('owner token required')
+    if receipt_id is not None and (not isinstance(receipt_id,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,127}',receipt_id)):
+        raise ValueError('probe receipt ID must be one safe path component')
     if not os.environ.get('SLURM_JOB_ID') or not torch.cuda.is_available():raise ValueError('probe requires Slurm CUDA')
     root=Path(root).resolve()
     input_path=root/f'deployment/probe_inputs/{role}/lock.json'
@@ -111,9 +114,15 @@ def run_probe(root,role,*,owner_token):
                     observations.append({'shape':list(value.shape),'processor':processor_observations})
         else:
             from .augmentation.diffusion import _load_runtime,generate_image
+            from .preflight import audit_prompts
             runtime=_load_runtime(snapshot)
             if len(groups)<2 or not images:raise ValueError('diffusion probe requires two classes')
             mapping={int(group['class_id']):group['class_name'] for group in groups}
+            prompt_audit=audit_prompts(runtime['tokenizer'],{
+                'base':['',*[METHODS['diffusion']['prompt'].format(country_name=name) for name in mapping.values()]],
+                'geo':[METHODS['geo']['negative_prompt'],*[METHODS['geo']['prompt'].format(country_name=name) for name in mapping.values()]]})
+            if 'base' in prompt_audit['overflow_roles']:raise ValueError('base diffusion prompt exceeds tokenizer context')
+            variants=('A2',) if 'geo' in prompt_audit['overflow_roles'] else ('A2','A3')
             def generate(image,source,strength,variant):
                 class_id=int(source['class_id']);country=mapping[class_id]
                 if source['class_name']!=country:raise ValueError('probe source country mismatch')
@@ -125,7 +134,7 @@ def run_probe(root,role,*,owner_token):
             started=begin_measurement()
             for image,source in zip(images,sources):
                 for strength in (.25,.35,.5):
-                    for variant in ('A2','A3'):
+                    for variant in variants:
                         tick=time.perf_counter();value,info,confuser=generate(image,source,strength,variant)
                         torch.cuda.synchronize()
                         observations.append({'strength':strength,'variant':variant,'branches':3,'source_id':source['image_id'],
@@ -140,8 +149,12 @@ def run_probe(root,role,*,owner_token):
             'max_memory_bytes':torch.cuda.max_memory_allocated(),'device':torch.cuda.get_device_name(),
             'torch_version':torch.__version__,'configuration_sha256':verified_configuration()['sha256'],'observations':observations,
             'state_discarded':True,'warmup_discarded':True,'measured_examples':measured_examples,'examples_per_second':measured_examples/elapsed}
+    if role=='diffusion':result['prompt_audit']=prompt_audit
     result.update(execution_runtime=capture_runtime(),allocation=allocation,model_lock=settings['model_lock'])
     del model
     torch.cuda.empty_cache()
     dependencies={path.relative_to(root).as_posix():sha256_file(path) for path in (input_path,model_path,data_path,readiness)}
-    return publish_records(root,f'deployment/probes/{role}',f'probe:{role}',{'probe.json':encoded(result)},dependencies,owner_token=owner_token)
+    content=encoded(result)
+    version=receipt_id if receipt_id is not None else hashlib.sha256(content).hexdigest()
+    return publish_records(root,f'deployment/probes/{role}/observations/{version}',f'probe:{role}',
+        {'probe.json':content},dependencies,owner_token=owner_token)
