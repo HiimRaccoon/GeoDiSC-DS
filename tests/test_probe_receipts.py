@@ -5,6 +5,17 @@ from geobench.preflight import assess_readiness
 from probe_evidence import evidence_fixture
 
 
+def test_deployment_artifact_root_uses_a_nonhidden_project_directory(tmp_path):
+    hidden=tmp_path/'.uit/artifacts'
+    lock=publish_records(hidden,'models/example','model',{'model.json':b'{}'},{},owner_token='fixture')
+    import pytest
+    with pytest.raises(ValueError,match='authoritative'):
+        verify_lock(lock,boundary=hidden)
+    root=tmp_path/'uit-artifacts'
+    lock=publish_records(root,'models/example','model',{'model.json':b'{}'},{},owner_token='fixture')
+    assert verify_lock(lock,boundary=root)['identity']=='model'
+
+
 def test_readiness_follows_explicit_versioned_probe_for_changed_profile(tmp_path,monkeypatch):
     evidence,profile=evidence_fixture(tmp_path,monkeypatch,'classifier')
     original=tmp_path/'deployment/probes/classifier/lock.json'

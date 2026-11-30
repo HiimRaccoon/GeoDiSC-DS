@@ -1,5 +1,6 @@
 /data/
 /.uit/
+/uit-artifacts/
 /.agents/
 /.local_deps/
 /.pytest_cache/
