@@ -8,11 +8,11 @@ step=
 stop_requested=0
 request_stop() {
     stop_requested=1
-    # srun forwards TERM as KILL; USR1 requests the worker's safe checkpoint boundary.
+    # Signals to this batch shell request a safe boundary; forced scheduler termination may kill the step.
     if [[ -n "$step" ]]; then kill -USR1 "$step" 2>/dev/null || true; fi
 }
 trap request_stop USR1 TERM
-srun --ignore-signals=TERM --ntasks=1 python -m geobench execute-job --root "$1" --manifest "$2" --index "${SLURM_ARRAY_TASK_ID:?}" &
+srun --ntasks=1 python -m geobench execute-job --root "$1" --manifest "$2" --index "${SLURM_ARRAY_TASK_ID:?}" &
 step=$!
 if (( stop_requested )); then request_stop; fi
 while :; do

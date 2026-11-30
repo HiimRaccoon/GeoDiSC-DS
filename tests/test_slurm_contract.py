@@ -223,16 +223,25 @@ def test_tuning_dispatch_rejects_official_seed(tmp_path,monkeypatch):
 
 
 @pytest.mark.parametrize('kind',['cpu','gpu'])
-@pytest.mark.parametrize('signum',['USR1','TERM'])
-def test_batch_wrapper_requests_checkpoint_and_retains_worker_failure(tmp_path,kind,signum):
+@pytest.mark.parametrize('signum,recipient,event,exit_status',[
+    ('USR1','batch','checkpoint',23),('TERM','batch','checkpoint',23),('TERM','step','killed',137),
+])
+def test_batch_wrapper_slurm2505_signals_and_exit_status(tmp_path,kind,signum,recipient,event,exit_status):
     import os,shutil
     bash=shutil.which('bash') if os.name!='nt' else 'C:/Program Files/Git/bin/bash.exe'
     if not bash or not Path(bash).is_file():pytest.skip('Bash unavailable')
     (tmp_path/'activate.sh').write_text('conda() { :; }\n')
     (tmp_path/'srun').write_text('''#!/usr/bin/env bash
+# Slurm 25.05 rejects --ignore-signals; accept only the wrapper's supported option.
+while [[ "$1" == --* ]]; do
+    case "$1" in
+        --ntasks=1) shift ;;
+        *) printf 'srun: unrecognized option %s\\n' "$1" >&2; exit 1 ;;
+    esac
+done
 trap 'printf "checkpoint\\n" >> "$EVENTS"; sleep 0.1; exit 23' USR1
 trap 'printf "killed\\n" >> "$EVENTS"; exit 137' TERM
-printf "ready\\n" > "$READY"
+printf "%s\\n" "$BASHPID" > "$READY"
 while :; do sleep 0.02; done
 ''')
     driver=tmp_path/'driver.sh'
@@ -245,18 +254,25 @@ chmod +x "$2/srun"
 bash "$1" root manifest &
 job=$!
 trap 'kill -KILL "$job" 2>/dev/null || true' EXIT
-for ((i=0; i<200; i++)); do [[ -f "$READY" ]] && break; sleep 0.02; done
-[[ -f "$READY" ]]
-kill -"$3" "$job"
+for ((i=0; i<200; i++)); do
+    [[ -f "$READY" ]] && break
+    kill -0 "$job" 2>/dev/null || break
+    sleep 0.02
+done
+if [[ -f "$READY" ]]; then
+    target=$job
+    if [[ "$4" == step ]]; then target=$(cat "$READY"); fi
+    kill -"$3" "$target"
+fi
 status=0
 wait "$job" || status=$?
-cat "$EVENTS"
+if [[ -f "$EVENTS" ]]; then cat "$EVENTS"; fi
 exit "$status"
 ''')
     script=Path(__file__).resolve().parents[1]/f'scripts/slurm/{kind}.sbatch'
-    result=subprocess.run([bash,str(driver),script.as_posix(),tmp_path.as_posix(),signum],text=True,capture_output=True,timeout=15)
-    assert result.stdout.strip()=='checkpoint',result.stderr
-    assert result.returncode==23
+    result=subprocess.run([bash,str(driver),script.as_posix(),tmp_path.as_posix(),signum,recipient],text=True,capture_output=True,timeout=15)
+    assert result.stdout.strip()==event,result.stderr
+    assert result.returncode==exit_status
 
 
 @pytest.mark.parametrize('run_argv',[['--run','E0/42'],['--run=E0/42']])
