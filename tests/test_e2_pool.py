@@ -1,10 +1,18 @@
 ﻿import csv, json
 from PIL import Image
+import signal
 import pytest
 import torch
 from geobench.artifacts import claim_writer, staging_path, publish_lock, sha256_file, verify_lock
 from geobench.images import decoded_pixel_sha256
 from geobench.augmentation.diffusion import generate_pool, build_hybrid_pool
+
+
+@pytest.fixture(autouse=True)
+def mocked_upstream_strength_search(monkeypatch):
+    # These generation fixtures isolate the sampler; production selection has its own integration test.
+    monkeypatch.setattr('geobench.selection.verify_selected_strength',
+        lambda root:json.loads((root/'tuning/E2/selection/selected_strength.json').read_text()))
 
 
 def locked(root,relative,identity,files,dependencies=None,name='lock.json'):
@@ -21,6 +29,199 @@ def csv_bytes(fields,rows):
     import io
     out=io.StringIO(newline=''); writer=csv.DictWriter(out,fieldnames=fields,lineterminator='\n'); writer.writeheader();writer.writerows(rows)
     return out.getvalue().encode()
+
+
+@pytest.fixture
+def generation_inputs(tmp_path,monkeypatch):
+    from geobench.config import verified_configuration
+    dataset=tmp_path/'dataset';dataset.mkdir();path=dataset/'one.png';Image.new('RGB',(8,8),(50,60,70)).save(path)
+    root=tmp_path/'root'
+    row={'image_id':'real','relative_path':'one.png','class_id':'0','class_name':'x','split':'train','is_synthetic':'false',
+         'sha256':sha256_file(path),'decoded_pixel_sha256':decoded_pixel_sha256(path)}
+    group={'class_id':'0','class_name':'x','n_original':'2','n_train':'1','singleton':'false','group':'extreme-tail'}
+    data=locked(root,'splits','common-data:fixture',{'train.csv':csv_bytes(list(row),[row]),'val.csv':csv_bytes(list(row),[]),
+        'test.csv':csv_bytes(list(row),[]),'class_groups.csv':csv_bytes(list(group),[group]),'configuration.json':json.dumps(verified_configuration()).encode()})
+    e0=locked(root,'pools/E0','e0:fixture',{'pool.json':json.dumps({'manifest_sha256':sha256_file(root/'splits/train.csv')}).encode()},
+        {'splits/lock.json':sha256_file(data)},'pool_lock.json')
+    locked(root,'pools/E1','e1',{'manifest.csv':b'image_id,class_id,sample_type\n'},
+        {'splits/lock.json':sha256_file(data),'pools/E0/pool_lock.json':sha256_file(e0)},'pool_lock.json')
+    model=locked(root,'models/sd15','sd15-snapshot',{'model.json':json.dumps({'family':'stable-diffusion-v1-5',
+        'repository':'fixture/sd15','revision':'a'*40,'snapshot':'snapshot'}).encode(),'snapshot/config.json':b'{}'})
+    class Tokenizer:
+        def __call__(self,text,**kwargs):return {'input_ids':[1,2]}
+    monkeypatch.setattr('geobench.augmentation.diffusion._load_runtime',lambda snapshot:{'tokenizer':Tokenizer()})
+    monkeypatch.setattr('geobench.deployment.capture_runtime',lambda:{'fixture':'generation-ledger'})
+    descriptor={'strength':.25,'model_lock':'models/sd15/lock.json','model_sha256':sha256_file(model),'dataset_root':str(dataset)}
+    return root,descriptor
+
+
+def test_cross_strength_duplicates_are_logged_and_accepted(generation_inputs,monkeypatch):
+    root,descriptor=generation_inputs
+    counters={}
+    def image(source,country,strength,**kwargs):
+        counters[strength]=counters.get(strength,0)+1
+        return torch.full((3,8,8),counters[strength]/10),{}
+    monkeypatch.setattr('geobench.augmentation.diffusion.generate_image',image)
+    first=generate_pool(root,descriptor,owner_token='fixture')
+    second=generate_pool(root,{**descriptor,'strength':.35},owner_token='fixture')
+    events=[json.loads(line) for line in (root/'augmentation/E2/strength_0.35/candidates.jsonl').read_text().splitlines()]
+    assert len(events)==4 and all(event['status']=='accepted' for event in events)
+    assert all(event['cross_variant_duplicates'][0]['strength']==.25 for event in events)
+    assert all(event['cross_variant_duplicates'][0]['pixel_match'] for event in events)
+    # A newly completed peer must not change the first pool's frozen comparison set on replay.
+    assert generate_pool(root,descriptor,owner_token='fixture')==first
+    assert generate_pool(root,{**descriptor,'strength':.35},owner_token='fixture')==second
+    assert counters=={.25:4,.35:4}
+
+
+def test_e3_final_duplicate_of_e2_is_logged_and_accepted(generation_inputs,monkeypatch):
+    from geobench.augmentation.e3 import generate_e3
+    root,descriptor=generation_inputs
+    calls=[]
+    def image(source,country,strength,**kwargs):
+        calls.append(kwargs)
+        if kwargs.get('role')=='reference':value=.5+kwargs['slot']/100
+        else:value=(kwargs['slot']+1)/10 if 'slot' in kwargs else len(calls)/10
+        return torch.full((3,8,8),value),{'guidance':[{'step':0,'gamma':0.,'t_norm':1.}]}
+    monkeypatch.setattr('geobench.augmentation.diffusion.generate_image',image)
+    e2=generate_pool(root,descriptor,owner_token='fixture')
+    locked(root,'tuning/E2/selection','selected-strength',{'selected_strength.json':b'{"selected_strength":0.25}'},
+        {e2.relative_to(root).as_posix():sha256_file(e2)},'selection_lock.json')
+    generate_e3(root,descriptor,variant='A1',reference=True,owner_token='fixture')
+    final=generate_e3(root,descriptor,variant='A1',owner_token='fixture')
+    events=[json.loads(line) for line in (final.parent/'candidates.jsonl').read_text().splitlines()]
+    assert len(events)==4 and all(event['status']=='accepted' and event['attempt']==0 for event in events)
+    assert all(event['cross_variant_duplicates'][0]['variant']=='E2' for event in events)
+    assert all(event['cross_variant_duplicates'][0]['pixel_match'] for event in events)
+    assert len((final.parent/'guidance.jsonl').read_text().splitlines())==4
+
+
+@pytest.mark.parametrize('failure_kind',['tensor','holdout'])
+def test_post_sampler_failure_retains_candidate_guidance(generation_inputs,monkeypatch,failure_kind):
+    from geobench.augmentation.quality import HoldoutCollision
+    root,descriptor=generation_inputs
+    calls=[]
+    provenance={'guidance':[{'step':0,'t_norm':1.,'gamma':0.,'positive_noise_seed':123}]}
+    def image(*args,**kwargs):
+        calls.append(kwargs)
+        return torch.full((3,8,8),float('nan') if failure_kind=='tensor' and len(calls)==1 else len(calls)/10),provenance
+    monkeypatch.setattr('geobench.augmentation.diffusion.generate_image',image)
+    if failure_kind=='holdout':
+        def collision(*args,**kwargs):raise HoldoutCollision('fixture')
+        monkeypatch.setattr('geobench.augmentation.quality.audit_candidate',collision)
+        with pytest.raises(HoldoutCollision):generate_pool(root,descriptor,owner_token='fixture')
+        ledger=root/'augmentation/E2/strength_0.25/.staging/candidates.jsonl'
+    else:
+        generate_pool(root,descriptor,owner_token='fixture')
+        ledger=root/'augmentation/E2/strength_0.25/candidates.jsonl'
+    event=json.loads(ledger.read_text().splitlines()[0])
+    assert event['provenance']==provenance
+
+
+def test_interrupted_attempt_replays_same_seed_and_durable_trace_prefix(generation_inputs,monkeypatch):
+    root,descriptor=generation_inputs
+    calls=[]
+    row={'step':0,'N':12,'t_sched':11,'t_norm':1.,'gamma':0.,'positive_noise_seed':123,
+         'scheduler_update_index':0,'status':'valid','reason':None}
+    failure={**row,'step':1,'scheduler_update_index':None,'status':'interrupted','reason':'fixture interruption'}
+    def image(*args,**kwargs):
+        calls.append(kwargs['latent_seed'])
+        kwargs['diagnostic_callback']([row])
+        if len(calls)==1:
+            error=RuntimeError('fixture interruption');error.guidance=[row,failure];error.provenance={'guidance':[row,failure]}
+            raise error
+        return torch.full((3,8,8),(len(calls)-1)/10),{'guidance':[row]}
+    monkeypatch.setattr('geobench.augmentation.diffusion.generate_image',image)
+    with pytest.raises(RuntimeError,match='fixture interruption'):generate_pool(root,descriptor,owner_token='fixture')
+    stage=root/'augmentation/E2/strength_0.25/.staging'
+    traces=list((stage/'traces').glob('*/guidance.jsonl'))
+    assert len(traces)==1 and len(traces[0].read_text().splitlines())==1
+    interrupted=json.loads((stage/'interruptions.jsonl').read_text().splitlines()[0])
+    assert interrupted['provenance']['guidance']==[row,failure] and interrupted['attempt']==0
+    snapshots=list((stage/'traces').glob('*/interruption_*.jsonl'))
+    assert len(snapshots)==1
+    failed_steps=[json.loads(line) for line in snapshots[0].read_text().splitlines()]
+    assert failed_steps[-1]['step']==1 and failed_steps[-1]['status']=='interrupted'
+    generate_pool(root,descriptor,owner_token='fixture')
+    assert calls[0]==calls[1] and len(calls)==5
+    generation=root/'augmentation/E2/strength_0.25'
+    assert len(list((generation/'traces').glob('*/guidance.jsonl')))==4
+    assert all(len(path.read_text().splitlines())==1 for path in (generation/'traces').glob('*/guidance.jsonl'))
+    assert 'interruptions.jsonl' in verify_lock(generation/'lock.json',boundary=root)['files']
+    assert snapshots[0].relative_to(stage).as_posix() in verify_lock(generation/'lock.json',boundary=root)['files']
+
+
+def test_reference_retry_retains_interrupted_steps_in_flat_aggregate(generation_inputs,monkeypatch):
+    from geobench.augmentation.e3 import generate_e3
+    root,descriptor=generation_inputs
+    calls=[]
+    row={'step':0,'N':12,'t_sched':11,'t_norm':1.,'gamma':0.,'scheduler_update_index':0,'status':'valid','reason':None}
+    failure={**row,'step':1,'scheduler_update_index':None,'status':'interrupted','reason':'fixture interruption'}
+    def image(*args,**kwargs):
+        if kwargs.get('role')=='reference':
+            calls.append(kwargs['latent_seed'])
+            kwargs['diagnostic_callback']([row])
+            if len(calls)==1:
+                error=RuntimeError('fixture interruption');error.provenance={'guidance':[row,failure]}
+                raise error
+            return torch.full((3,8,8),.5+kwargs['slot']/100),{'guidance':[row]}
+        value=.1+len(finals)/10
+        finals.append(1)
+        return torch.full((3,8,8),value),{}
+    finals=[]
+    monkeypatch.setattr('geobench.augmentation.diffusion.generate_image',image)
+    e2=generate_pool(root,descriptor,owner_token='fixture')
+    locked(root,'tuning/E2/selection','selected-strength',{'selected_strength.json':b'{"selected_strength":0.25}'},
+        {e2.relative_to(root).as_posix():sha256_file(e2)},'selection_lock.json')
+    with pytest.raises(RuntimeError,match='fixture interruption'):
+        generate_e3(root,descriptor,variant='A1',reference=True,owner_token='fixture')
+    bank=generate_e3(root,descriptor,variant='A1',reference=True,owner_token='fixture')
+    diagnostics=[json.loads(line) for line in (bank.parent/'guidance.jsonl').read_text().splitlines()]
+    interrupted=[detail for detail in diagnostics if detail['status']=='interrupted']
+    assert len(interrupted)==1 and interrupted[0]['step']==1 and interrupted[0]['attempt']==0
+    assert calls[0]==calls[1] and len(calls)==21
+
+
+@pytest.mark.parametrize('name',[name for name in ('SIGUSR1','SIGTERM') if hasattr(signal,name)])
+@pytest.mark.parametrize('stop_slot',[0,3])
+def test_generation_signal_finishes_current_slot_and_resumes_remaining_slots(generation_inputs,monkeypatch,name,stop_slot):
+    root,descriptor=generation_inputs
+    calls=[]
+    signum=getattr(signal,name)
+    previous=signal.signal(signum,lambda signum,frame:None)
+    expected_handler=signal.getsignal(signum)
+    def image(*args,**kwargs):
+        calls.append(kwargs['latent_seed'])
+        if len(calls)==stop_slot+1:signal.getsignal(signum)(signum,None)
+        return torch.full((3,8,8),len(calls)/10),{}
+    monkeypatch.setattr('geobench.augmentation.diffusion.generate_image',image)
+    try:
+        with pytest.raises(InterruptedError,match='slot'):
+            generate_pool(root,descriptor,owner_token='fixture')
+        assert signal.getsignal(signum)==expected_handler
+        assert len(calls)==stop_slot+1 and not (root/'pools/E2/strength_0.25/pool_lock.json').exists()
+        ledger=root/'augmentation/E2/strength_0.25/.staging/candidates.jsonl'
+        events=[json.loads(line) for line in ledger.read_text().splitlines()]
+        assert len(events)==stop_slot+1 and all(row['status']=='accepted' and row['attempt']==0 for row in events)
+        lock=generate_pool(root,descriptor,owner_token='fixture')
+        assert len(calls)==4 and verify_lock(lock,boundary=root)['identity']=='e2:0.25'
+        assert signal.getsignal(signum)==expected_handler
+    finally:signal.signal(signum,previous)
+
+
+def test_replay_rejects_truncated_completed_guidance(generation_inputs,monkeypatch):
+    root,descriptor=generation_inputs
+    rows=[{'step':0,'status':'valid'},{'step':1,'status':'valid'}]
+    calls=[]
+    def image(*args,**kwargs):
+        calls.append(1)
+        kwargs['diagnostic_callback'](rows if len(calls)==1 else rows[:1])
+        if len(calls)==1:raise RuntimeError('interrupted')
+        return torch.full((3,8,8),len(calls)/10),{'guidance':rows[:1]}
+    monkeypatch.setattr('geobench.augmentation.diffusion.generate_image',image)
+    with pytest.raises(RuntimeError,match='interrupted'):generate_pool(root,descriptor,owner_token='fixture')
+    with pytest.raises(ValueError,match='trace replay mismatch'):generate_pool(root,descriptor,owner_token='fixture')
+    assert not (root/'augmentation/E2/strength_0.25/lock.json').exists()
 
 
 @pytest.mark.parametrize('class_count',[1,2])

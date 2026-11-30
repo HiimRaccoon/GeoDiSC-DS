@@ -10,6 +10,8 @@ from geobench.images import decoded_pixel_sha256
 
 
 def test_a4_official_orchestration_matches_uninterrupted_shared_training(tmp_path,monkeypatch):
+    # The upstream three-run search is exercised without this seam in test_training_run.py.
+    monkeypatch.setattr('geobench.selection.verify_selected_strength',lambda root:{'selected_strength':.25})
     from geobench import training,training_data as td,classifier
     from geobench.config import verified_configuration
     root=tmp_path/'artifacts';root.mkdir();dataset=tmp_path/'dataset';dataset.mkdir()

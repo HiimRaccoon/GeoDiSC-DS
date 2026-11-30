@@ -90,7 +90,7 @@ def _seed_worker(worker_id):
 
 
 def make_loaders(train_dataset, validation_dataset, *, seed):
-    if type(seed) is not int or seed not in (42, 123, 2026):
+    if type(seed) is not int or seed not in (42, 123, 2026, 2027):
         raise ValueError('invalid training seed')
     generator = torch.Generator().manual_seed(seed)
     settings = dict(batch_size=128, num_workers=4, pin_memory=True,

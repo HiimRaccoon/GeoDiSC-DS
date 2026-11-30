@@ -58,9 +58,8 @@ def test_official_run_trains_resumes_and_publishes_verified_checkpoint(tmp_path,
         kwargs['device']='cpu'
         if not attempts:
             attempts.append('interrupted')
-            def interrupt(epoch):
-                if epoch==2: raise RuntimeError('fixture interruption')
-            kwargs['on_epoch']=interrupt
+            import signal
+            signal.getsignal(signal.SIGTERM)(signal.SIGTERM,None)
         return training._train_epochs(*args,**kwargs)
     monkeypatch.setattr(training,'train_epochs',fixture_train)
     import threading
@@ -71,11 +70,13 @@ def test_official_run_trains_resumes_and_publishes_verified_checkpoint(tmp_path,
             held.set(); release.wait(timeout=30)
     holder=threading.Thread(target=hold_root); holder.start(); assert held.wait(timeout=10)
     try:
-        with pytest.raises(RuntimeError, match='fixture interruption'):
+        with pytest.raises(InterruptedError, match='after completed epoch'):
             training.train_run(root,'E0/42',owner_token='fixture')
     finally:
         release.set(); holder.join(timeout=10)
     assert not (run/'checkpoint_lock.json').exists()
+    stage=run/'.staging'
+    assert torch.load(stage/'last_checkpoint.pt',map_location='cpu',weights_only=True)['completed_epoch']==1
     import geobench.artifacts as artifacts
     original_link=artifacts.os.link
     def interrupt_publication(source,destination):
@@ -130,7 +131,7 @@ def test_official_run_trains_resumes_and_publishes_verified_checkpoint(tmp_path,
     e1=locked('pools/E1','e1',{'manifest.csv':b'image_id\n'},
               {data['path']:data['sha256'],pool['path']:pool['sha256']},'pool_lock.json')
     locked('specs/E1E2','spec:E1E2',{'spec.json':b'{}'})
-    for seed in (123,2026):
+    for seed in (123,2026,2027):
         locked(f'initializations/seed_{seed}',f'initialization:{seed}',{'initial_state.pt':buffer.getvalue()},
                {runtime['path']:runtime['sha256']})
     for strength in (.25,.35,.5):
@@ -142,7 +143,7 @@ def test_official_run_trains_resumes_and_publishes_verified_checkpoint(tmp_path,
     monkeypatch.setattr(td,'classifier_geometry',lambda image: torch.ones(3,8,8)*.5)
     references=[]
     for strength in (.25,.35,.5):
-        for seed in (42,123,2026):
+        for seed in (2027,):
             tuning_lock=training.train_tuning(root,strength,seed,owner_token='fixture')
             tuning_record=verify_lock(tuning_lock,boundary=root)
             assert tuning_record['identity']==f'tuning:E2:{strength}:{seed}'
@@ -150,17 +151,46 @@ def test_official_run_trains_resumes_and_publishes_verified_checkpoint(tmp_path,
             assert len(json.loads((tuning_lock.parent/'history.json').read_text()))==20
             references.append({'strength':strength,'seed':seed,'path':tuning_lock.relative_to(root).as_posix(),
                                'sha256':sha256_file(tuning_lock)})
-    assert training.train_tuning(root,.25,42,owner_token='fixture')==root/references[0]['path']
+    assert len(references)==3
+    assert training.train_tuning(root,.25,2027,owner_token='fixture')==root/references[0]['path']
     from geobench.selection import select_strength_from_locks
     assert select_strength_from_locks(root,references)['strength']==.25
+    # Re-sign deliberately corrupted fixture files: checksums alone cannot prove lineage.
+    first=root/references[0]['path'];original_lock=first.read_bytes();record=json.loads(original_lock)
+    for filename,change,match in (
+        ('run_descriptor.json',lambda value:{**value,'seed':42},'descriptor'),
+        ('last_checkpoint.pt',lambda value:{**value,'completed_epoch':19},'progress'),
+        ('last_checkpoint.pt',lambda value:{**value,'optimizer':{'state':{},'param_groups':[]}},'optimizer'),
+        ('last_checkpoint.pt',lambda value:{**value,'optimizer':{**value['optimizer'],'param_groups':[{**value['optimizer']['param_groups'][0],'weight_decay':0}]}},'optimizer'),
+        ('last_checkpoint.pt',lambda value:{**value,'rng':{**value['rng'],'python':None}},'RNG'),
+        ('last_checkpoint.pt',lambda value:{**value,'rng':{**value['rng'],'torch':torch.empty(0,dtype=torch.uint8)}},'RNG'),
+        ('last_checkpoint.pt',lambda value:{**value,'lr_history':[]},'scheduler'),
+        ('best_checkpoint.pt',lambda value:{**value,'identity':'foreign'},'checkpoint'),
+    ):
+        file=first.parent/filename;original=file.read_bytes()
+        value=torch.load(file,map_location='cpu',weights_only=True) if filename.endswith('.pt') else json.loads(original)
+        if filename.endswith('.pt'):torch.save(change(value),file)
+        else:file.write_text(json.dumps(change(value)))
+        forged={**record,'files':{**record['files'],filename:sha256_file(file)}};first.write_text(json.dumps(forged))
+        changed=[{**references[0],'sha256':sha256_file(first)},*references[1:]]
+        with pytest.raises(ValueError,match=match):select_strength_from_locks(root,changed)
+        file.write_bytes(original);first.write_bytes(original_lock)
+    assert select_strength_from_locks(root,references)['strength']==.25
     from geobench.selection import publish_strength_selection
-    from geobench.bindings import freeze_selected_pool,prepare_run,bind_selected_runs
+    from geobench.bindings import freeze_selected_pool,prepare_run
     publish_strength_selection(root,references,owner_token='fixture')
     official_pool=freeze_selected_pool(root,owner_token='fixture')
     assert verify_lock(official_pool,boundary=root)['identity']=='pool:E1E2'
     for seed in (42,123,2026): prepare_run(root,f'E1E2/{seed}',owner_token='fixture')
-    bindings=bind_selected_runs(root,owner_token='fixture')
-    assert len(verify_lock(bindings,boundary=root)['files'])==3
+    for reference in references:
+        with pytest.raises(ValueError,match='official'):
+            evaluation.evaluate_run(root,f'E1E2/{reference["seed"]}',owner_token='fixture')
+    with pytest.raises(ValueError,match='incomplete'):
+        evaluation.official_checkpoint(root,'E1E2/42')
+    for seed in (42,123,2026):
+        official=training.train_run(root,f'E1E2/{seed}',owner_token='fixture')
+        assert verify_lock(official,boundary=root)['identity'].startswith(f'run:E1E2/{seed}:')
+    assert not (root/'runs/E1E2/lock.json').exists() and not (root/'runs/E1E2/plan').exists()
     evaluation.evaluate_run(root,'E1E2/42',owner_token='fixture')
     (run/'descriptor.json').write_text((run/'descriptor.json').read_text()+' ')
     with pytest.raises(ValueError,match='identity'):

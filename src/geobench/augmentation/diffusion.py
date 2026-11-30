@@ -1,5 +1,6 @@
 """Shared native-resolution SD1.5 img2img inference primitives."""
 import torch
+from contextlib import contextmanager
 
 
 def probe_gpu(root):
@@ -45,7 +46,7 @@ def _embedding(tokenizer, encoder, text, device):
 
 
 def generate_image(image, country, strength, *, vae, unet, tokenizer, text_encoder, scheduler, device, vae_seed, latent_seed,
-                   variant='E2', confuser_country=None, role='final', class_id=None, slot=None, attempt=None):
+                   variant='E2', confuser_country=None, role='final', class_id=None, slot=None, attempt=None, diagnostic_callback=None):
     """One deterministic source/attempt, returning native RGB and provenance."""
     if strength not in (0.25, 0.35, 0.5) or not isinstance(country, str) or not country:
         raise ValueError('invalid strength or country')
@@ -69,57 +70,76 @@ def generate_image(image, country, strength, *, vae, unet, tokenizer, text_encod
     from ..config import METHODS
     positive_prompt = (METHODS['geo']['prompt'] if variant == 'A3' else BASE_PROMPT).format(country_name=country)
     baseline_prompt = METHODS['geo']['negative_prompt'] if variant == 'A3' else ''
-    with torch.inference_mode():
-        baseline = _embedding(tokenizer, text_encoder, baseline_prompt, device)
-        positive = _embedding(tokenizer, text_encoder, positive_prompt, device)
-        confuser = _embedding(tokenizer, text_encoder, BASE_PROMPT.format(country_name=confuser_country), device) if variant in {'A2','A3'} else None
-        posterior = vae.encode(pixels * 2 - 1).latent_dist
-        vae_rng = torch.Generator(device=device).manual_seed(vae_seed)
-        latents = posterior.sample(generator=vae_rng) * vae.config.scaling_factor
-        if latents.dtype != torch.float32 or not torch.isfinite(latents).all():
-            raise TechnicalRejection('invalid_vae_latents')
-        scheduler.set_timesteps(50, device=device)
-        active_steps = min(int(50 * strength), 50)
-        begin = 50 - active_steps
-        timesteps = scheduler.timesteps[begin:]
-        if hasattr(scheduler, 'set_begin_index'):
-            scheduler.set_begin_index(begin)
-        latent_rng = torch.Generator(device=device).manual_seed(latent_seed)
-        noise = torch.randn(latents.shape, generator=latent_rng, device=device, dtype=torch.float32)
-        latents = scheduler.add_noise(latents, noise, timesteps[:1])
-        guidance = []
-        for index, timestep in enumerate(timesteps):
-            model_input = scheduler.scale_model_input(latents, timestep)
-            if variant == 'E2':
-                unconditioned = unet(model_input, timestep, encoder_hidden_states=baseline).sample
-                conditioned = unet(model_input, timestep, encoder_hidden_states=positive).sample
-                predicted = unconditioned + 2.0 * (conditioned - unconditioned)
-            else:
-                from .guidance import predict_step
-                try:
-                    predicted, diagnostic = predict_step({'unet':unet, 'latent':model_input, 'timestep':timestep,
-                        'index':index, 'count':len(timesteps), 'positive':positive, 'confuser':confuser,
-                        'baseline':baseline, 'role':role, 'class_id':class_id, 'slot':slot, 'attempt':attempt, 'variant':variant})
-                except TechnicalRejection as exc:
-                    exc.guidance=guidance+[{'step':index,'N':len(timesteps),'t_sched':int(timestep),'status':'rejected',
-                        'scheduler_update_index':None,'t_norm':None,'reason':str(exc),'gamma':None,
-                        'positive_noise_seed':None,'confuser_noise_seed':None,'baseline_type':'artifact_negative' if variant=='A3' else 'empty',
-                        'positive_statistics':None,'confuser_statistics':None,'baseline_norm':None,'positive_prediction_norm':None,
-                        'confuser_prediction_norm':None,'temperature':None,'alpha':None,'d_pos':None,'d_neg':None,'w_pos':None,'w_neg':None}]
-                    raise
-                diagnostic.update({'step':index,'N':len(timesteps),'t_sched':int(timestep),'scheduler_update_index':index,
-                                   'status':'valid','reason':None})
-                guidance.append(diagnostic)
-            if not torch.isfinite(predicted).all():
-                raise TechnicalRejection('nonfinite_diffusion_prediction')
-            latents = scheduler.step(predicted, timestep, latents).prev_sample
-        decoded = vae.decode(latents / vae.config.scaling_factor).sample
-        if decoded.dtype != torch.float32 or not torch.isfinite(decoded).all():
-            raise TechnicalRejection('invalid_vae_output')
-        output = crop_native((decoded[0] / 2 + .5).clamp(0, 1), padding)
-    return output, {'padding': padding, 'configured_steps': 50, 'active_steps': len(timesteps),
-                    'timesteps': [int(t) for t in timesteps], 'strength': strength,
-                    'vae_seed': vae_seed, 'latent_seed': latent_seed, 'prompt': positive_prompt, 'guidance': guidance}
+    guidance = []
+    provenance = {'padding':padding,'configured_steps':50,'strength':strength,'vae_seed':vae_seed,
+                  'latent_seed':latent_seed,'prompt':positive_prompt,'guidance':guidance}
+    current = None
+    try:
+        with torch.inference_mode():
+            baseline = _embedding(tokenizer, text_encoder, baseline_prompt, device)
+            positive = _embedding(tokenizer, text_encoder, positive_prompt, device)
+            confuser = _embedding(tokenizer, text_encoder, BASE_PROMPT.format(country_name=confuser_country), device) if variant in {'A2','A3'} else None
+            posterior = vae.encode(pixels * 2 - 1).latent_dist
+            vae_rng = torch.Generator(device=device).manual_seed(vae_seed)
+            latents = posterior.sample(generator=vae_rng) * vae.config.scaling_factor
+            if latents.dtype != torch.float32 or not torch.isfinite(latents).all():
+                raise TechnicalRejection('invalid_vae_latents')
+            scheduler.set_timesteps(50, device=device)
+            active_steps = min(int(50 * strength), 50)
+            begin = 50 - active_steps
+            timesteps = scheduler.timesteps[begin:]
+            provenance.update(active_steps=len(timesteps),timesteps=[int(t) for t in timesteps])
+            if hasattr(scheduler, 'set_begin_index'):
+                scheduler.set_begin_index(begin)
+            latent_rng = torch.Generator(device=device).manual_seed(latent_seed)
+            noise = torch.randn(latents.shape, generator=latent_rng, device=device, dtype=torch.float32)
+            latents = scheduler.add_noise(latents, noise, timesteps[:1])
+            if latents.dtype != torch.float32 or not torch.isfinite(latents).all():
+                raise TechnicalRejection('invalid_diffusion_latents')
+            for index, timestep in enumerate(timesteps):
+                current = {'step':index,'N':len(timesteps),'t_sched':int(timestep),'scheduler_update_index':None}
+                if variant != 'E2':
+                    from .guidance import predict_step, _step_diagnostics
+                    current.update(_step_diagnostics(index,len(timesteps),variant))
+                model_input = scheduler.scale_model_input(latents, timestep)
+                if model_input.dtype != torch.float32 or not torch.isfinite(model_input).all():
+                    raise TechnicalRejection('invalid_diffusion_latents')
+                if variant == 'E2':
+                    unconditioned = unet(model_input, timestep, encoder_hidden_states=baseline).sample
+                    conditioned = unet(model_input, timestep, encoder_hidden_states=positive).sample
+                    predicted = unconditioned + 2.0 * (conditioned - unconditioned)
+                else:
+                    try:
+                        predicted, diagnostic = predict_step({'unet':unet, 'latent':model_input, 'timestep':timestep,
+                            'index':index, 'count':len(timesteps), 'positive':positive, 'confuser':confuser,
+                            'baseline':baseline, 'role':role, 'class_id':class_id, 'slot':slot, 'attempt':attempt, 'variant':variant})
+                    except BaseException as exc:
+                        current.update(getattr(exc,'diagnostic',{}))
+                        raise
+                    current.update(diagnostic)
+                if not torch.isfinite(predicted).all():
+                    raise TechnicalRejection('nonfinite_diffusion_prediction')
+                latents = scheduler.step(predicted, timestep, latents).prev_sample
+                current['scheduler_update_index']=index
+                if latents.dtype != torch.float32 or not torch.isfinite(latents).all():
+                    raise TechnicalRejection('invalid_diffusion_latents')
+                if variant != 'E2':
+                    guidance.append({**current,'status':'valid','reason':None})
+                    current = None
+                    if diagnostic_callback is not None:diagnostic_callback(guidance)
+                current = None
+            decoded = vae.decode(latents / vae.config.scaling_factor).sample
+            if decoded.dtype != torch.float32 or not torch.isfinite(decoded).all():
+                raise TechnicalRejection('invalid_vae_output')
+            output = crop_native((decoded[0] / 2 + .5).clamp(0, 1), padding)
+        return output, provenance
+    except BaseException as exc:
+        if current is not None and variant != 'E2':
+            guidance.append({**current,'status':'rejected' if isinstance(exc,TechnicalRejection) else 'interrupted','reason':str(exc)})
+        exc.guidance=guidance
+        exc.provenance=provenance
+        raise
+
 
 
 def _load_runtime(snapshot):
@@ -144,6 +164,22 @@ def _load_runtime(snapshot):
     scheduler = build_scheduler(pipeline.scheduler.config)
     return {'vae':pipeline.vae, 'unet':pipeline.unet, 'tokenizer':pipeline.tokenizer,
             'text_encoder':pipeline.text_encoder, 'scheduler':scheduler, 'device':'cuda'}
+
+
+@contextmanager
+def _generation_stop_boundary():
+    import signal
+    requested=[];handlers={}
+    def request_stop(signum,frame):requested.append(signum)
+    def check_stop():
+        if requested:raise InterruptedError('scheduler interruption after completed generation slot')
+    try:
+        for name in ('SIGUSR1','SIGTERM'):
+            if hasattr(signal,name):
+                signum=getattr(signal,name);handlers[signum]=signal.signal(signum,request_stop)
+        yield check_stop
+    finally:
+        for signum,handler in handlers.items():signal.signal(signum,handler)
 
 
 def generate_pool(root, descriptor, *, owner_token, _e3=None):
@@ -242,7 +278,7 @@ def generate_pool(root, descriptor, *, owner_token, _e3=None):
     token_value=hashlib.sha256(('e2:'+tag+'\0'+owner_token).encode()).hexdigest()
     if _e3 is not None and variant=='A2':
         token_value=hashlib.sha256(('mining\0'+owner_token).encode()).hexdigest()
-    with active_writer(target):
+    with active_writer(target),_generation_stop_boundary() as check_stop:
         token=claim_writer(target,generation_identity,token=token_value,resume=(target/'.writer').exists())
         try:
             stage=staging_path(target,token)
@@ -250,6 +286,26 @@ def generate_pool(root, descriptor, *, owner_token, _e3=None):
                     'generator_identity':e2_policy(),'model':metadata}
             if _e3 is not None:
                 policy['e3'] = _e3
+            # Freeze available comparison peers once so later variants cannot alter replay.
+            if (stage/'config.json').exists():
+                peers=json.loads((stage/'config.json').read_text(encoding='utf-8'))['cross_variant_peers']
+            else:
+                paths=[] if reference else [*root.glob('augmentation/E2/strength_*/lock.json'),
+                                           *root.glob('augmentation/E3/A[123]/lock.json')]
+                peers={path.relative_to(root).as_posix():sha256_file(path) for path in sorted(paths) if path.parent!=target}
+            comparisons=[]
+            for name,digest in peers.items():
+                path=_inside(root,name)
+                if sha256_file(path)!=digest:raise ValueError('cross-variant comparison identity mismatch')
+                peer=verify_lock(path,boundary=root)
+                if 'manifest.csv' not in peer['files']:raise ValueError('cross-variant manifest missing')
+                with (path.parent/'manifest.csv').open(newline='',encoding='utf-8') as stream:
+                    comparisons.extend((name,row) for row in csv.DictReader(stream) if row['sample_type']=='final_synthetic')
+            policy['cross_variant_peers']=peers
+            def cross_variant_duplicates(file_hash,pixel_hash):
+                return [{'lock':name,'image_id':row['image_id'],'variant':row['method'],'strength':float(row['strength']),
+                         'file_match':file_hash==row['sha256'],'pixel_match':pixel_hash==row['decoded_pixel_sha256']}
+                        for name,row in comparisons if file_hash==row['sha256'] or pixel_hash==row['decoded_pixel_sha256']]
             complete_temporary(stage/'config.json',(json.dumps(policy,sort_keys=True,separators=(',', ':'),allow_nan=False)+'\n').encode())
             complete_temporary(stage/'token_audit.json',(json.dumps(audit,sort_keys=True,separators=(',', ':'),allow_nan=False)+'\n').encode())
             ledger=stage/'candidates.jsonl'
@@ -276,6 +332,7 @@ def generate_pool(root, descriptor, *, owner_token, _e3=None):
                 quota=20 if reference else min(100,5*count)-count; budgets[str(class_id)]=quota
                 sources={r['relative_path']:r for r in by_class[class_id]}
                 for slot in range(quota):
+                    check_stop()
                     source=sources[source_for_slot(list(sources),class_id,slot,method='E2',reference=reference)]
                     image=decode(_inside(dataset,source['relative_path']))
                     for attempt in range(5):
@@ -284,6 +341,19 @@ def generate_pool(root, descriptor, *, owner_token, _e3=None):
                         job={'method':variant,'strength':strength,'class_id':class_id,'class_name':group['class_name'],'slot':slot,'attempt':attempt,
                              'source_id':source['image_id'],'source_sha256':source['sha256'],'source_pixel_sha256':source['decoded_pixel_sha256'],
                              'vae_seed':vae_seed,'latent_seed':latent_seed,'config_sha256':configuration['sha256']['methods']}
+                        job_id=hashlib.sha256(json.dumps(job,sort_keys=True,separators=(',', ':')).encode()).hexdigest()
+                        trace=_inside(stage,'traces/'+job_id+'/guidance.jsonl')
+                        def save_trace(details, *, complete=False):
+                            if not details and not trace.exists():return
+                            trace.parent.mkdir(parents=True,exist_ok=True)
+                            identity={'job_id':job_id,'variant':variant,'role':'reference' if reference else 'final',
+                                      'class_id':class_id,'slot':slot,'attempt':attempt}
+                            content=b''.join((json.dumps({**identity,**row},sort_keys=True,allow_nan=False)+'\n').encode() for row in details)
+                            if trace.is_symlink():raise ValueError('guidance trace cannot be a symlink')
+                            saved=trace.read_bytes() if trace.exists() else b''
+                            if len(content)<len(saved):
+                                if complete or not saved.startswith(content):raise ValueError('guidance trace replay mismatch')
+                            else:complete_temporary(trace,content)
                         # Complete, durable decisions are replayed from their original bytes.
                         end = history.find(b'\n', cursor)
                         if end != -1:
@@ -294,7 +364,8 @@ def generate_pool(root, descriptor, *, owner_token, _e3=None):
                             if not isinstance(prior,dict) or any(prior.get(key)!=value for key,value in job.items()):
                                 raise ValueError('candidate history identity mismatch')
                             status, reason = prior.get('status'), prior.get('reason')
-                            technical = {'invalid_vae_latents','invalid_vae_output','nonfinite_diffusion_prediction',
+                            save_trace(prior.get('provenance',{}).get('guidance',[]),complete=True)
+                            technical = {'invalid_vae_latents','invalid_diffusion_latents','invalid_vae_output','nonfinite_diffusion_prediction',
                                          'nonfinite_pixels','geometry_mismatch','pixel_range','nonfinite_condition','invalid_condition_std',
                                          'nonfinite_rescaled_condition','nonfinite_guidance_norm','nonfinite_guidance_distance','nonfinite_guidance_prediction','nonfinite_guidance_output','nonfinite_guidance_result'}
                             if status == 'rejected' and reason in technical and 'output_id' not in prior:
@@ -335,13 +406,38 @@ def generate_pool(root, descriptor, *, owner_token, _e3=None):
                         try:
                             kwargs={} if _e3 is None else {'variant':variant,'role':_e3['role'],'class_id':class_id,'slot':slot,'attempt':attempt,
                                 'confuser_country':_e3['confusers'].get(str(class_id))}
+                            kwargs['diagnostic_callback']=save_trace
                             candidate,provenance=generate_image(image,group['class_name'],strength,**runtime,vae_seed=vae_seed,latent_seed=latent_seed,**kwargs)
                         except TechnicalRejection as exc:
-                            record({**job,'status':'rejected','reason':str(exc),**({'provenance':{'guidance':exc.guidance}} if hasattr(exc,'guidance') else {})})
+                            provenance=getattr(exc,'provenance',{'guidance':getattr(exc,'guidance',[])})
+                            save_trace(provenance.get('guidance',[]),complete=True)
+                            record({**job,'status':'rejected','reason':str(exc),'provenance':provenance})
                             continue
+                        except BaseException as exc:
+                            import uuid
+                            interruption={**job,'job_id':job_id,'interruption_id':uuid.uuid4().hex,
+                                'status':'interrupted','reason':str(exc),'error_type':type(exc).__name__,
+                                'provenance':getattr(exc,'provenance',{'guidance':getattr(exc,'guidance',[])})}
+                            details=interruption['provenance'].get('guidance',[])
+                            if details:
+                                snapshot=_inside(stage,'traces/'+job_id+'/interruption_'+interruption['interruption_id']+'.jsonl')
+                                snapshot.parent.mkdir(parents=True,exist_ok=True)
+                                identity={'job_id':job_id,'variant':variant,'role':'reference' if reference else 'final',
+                                    'class_id':class_id,'slot':slot,'attempt':attempt,'interruption_id':interruption['interruption_id'],
+                                    'attempt_status':'interrupted','error_type':type(exc).__name__,'interruption_reason':str(exc)}
+                                complete_temporary(snapshot,b''.join((json.dumps({**identity,'step':step,**detail},sort_keys=True,allow_nan=False)+'\n').encode()
+                                    for step,detail in enumerate(details)))
+                            path=stage/'interruptions.jsonl'
+                            if path.is_symlink():raise ValueError('interruption history cannot be a symlink')
+                            with path.open('ab') as stream:
+                                if os.fstat(stream.fileno()).st_nlink!=1:raise ValueError('interruption history cannot be linked')
+                                stream.write((json.dumps(interruption,sort_keys=True,allow_nan=False)+'\n').encode())
+                                stream.flush();os.fsync(stream.fileno())
+                            raise
+                        save_trace(provenance.get('guidance',[]),complete=True)
                         failure=validate_candidate_tensor(candidate,image.size)
                         if failure:
-                            record({**job,'status':'rejected','reason':failure});continue
+                            record({**job,'status':'rejected','reason':failure,'provenance':provenance});continue
                         pixels=quantize(candidate).permute(1,2,0).cpu().numpy()
                         content=io.BytesIO();Image.fromarray(pixels).save(content,format='PNG')
                         output_id=hashlib.sha256(json.dumps(job,sort_keys=True,separators=(',', ':')).encode()).hexdigest()
@@ -354,11 +450,12 @@ def generate_pool(root, descriptor, *, owner_token, _e3=None):
                                                    accepted_files=accepted_files,accepted_pixels=accepted_pixels)
                         except HoldoutCollision:
                             record({**job,'output_id':output_id,'sha256':file_hash,'decoded_pixel_sha256':pixel_hash,
-                                    'status':'blocked','reason':'holdout_exact_duplicate'});raise
+                                    'status':'blocked','reason':'holdout_exact_duplicate','provenance':provenance});raise
                         if reason is None and _e3 is not None and (file_hash in _e3['excluded_files'] or pixel_hash in _e3['excluded_pixels']):
                             reason='reference_final_exact_duplicate'
                         record({**job,'output_id':output_id,'sha256':file_hash,'decoded_pixel_sha256':pixel_hash,
-                                'status':'accepted' if reason is None else 'rejected','reason':reason,'provenance':provenance})
+                                'status':'accepted' if reason is None else 'rejected','reason':reason,'provenance':provenance,
+                                'cross_variant_duplicates':cross_variant_duplicates(file_hash,pixel_hash)})
                         if reason is None:
                             accepted_files.add(file_hash);accepted_pixels.add(pixel_hash)
                             rows.append({**job,'image_id':output_id,'relative_path':prefix+'/'+relative,
@@ -367,6 +464,7 @@ def generate_pool(root, descriptor, *, owner_token, _e3=None):
                     else:
                         record({'method':'E2','class_id':class_id,'slot':slot,'status':'shortage','reason':'five_attempts_rejected'})
                         raise ValueError('E2 quota shortage')
+            check_stop()
             if cursor != len(history): raise ValueError('candidate history has unexpected records')
             if not ledger.exists(): complete_temporary(ledger,b'')
             fields=['image_id','relative_path','class_id','class_name','source_id','source_sha256','source_pixel_sha256',
@@ -374,12 +472,17 @@ def generate_pool(root, descriptor, *, owner_token, _e3=None):
             output=io.StringIO(newline='');writer=csv.DictWriter(output,fieldnames=fields,lineterminator='\n');writer.writeheader();writer.writerows(rows)
             complete_temporary(stage/'manifest.csv',output.getvalue().encode())
             outputs=['config.json','token_audit.json','candidates.jsonl','manifest.csv']+[r['relative_path'].removeprefix(prefix+'/') for r in rows]
+            outputs.extend(path.relative_to(stage).as_posix() for path in sorted((stage/'traces').glob('*/guidance.jsonl')))
+            interrupted_traces=sorted((stage/'traces').glob('*/interruption_*.jsonl'))
+            outputs.extend(path.relative_to(stage).as_posix() for path in interrupted_traces)
+            if (stage/'interruptions.jsonl').exists():outputs.append('interruptions.jsonl')
             dependencies={'splits/lock.json':sha256_file(data_lock),'pools/E0/pool_lock.json':sha256_file(e0_lock),
                           'pools/E1/pool_lock.json':sha256_file(e1_lock),descriptor['model_lock']:descriptor['model_sha256'],
                           shared_lock.relative_to(root).as_posix():sha256_file(shared_lock)}
+            dependencies.update(peers)
             if _e3 is not None:
                 dependencies.update(_e3['dependencies'])
-                diagnostics=[]
+                diagnostics=[json.loads(line) for path in interrupted_traces for line in path.read_text(encoding='utf-8').splitlines()]
                 for event in events:
                     job_keys=('method','strength','class_id','class_name','slot','attempt','source_id','source_sha256',
                               'source_pixel_sha256','vae_seed','latent_seed','config_sha256')

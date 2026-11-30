@@ -46,6 +46,9 @@ def official_checkpoint(root,run_id):
     from .config import resolve_run
     root=Path(root).resolve(); descriptor=resolve_run(root,run_id)
     condition,seed=descriptor['condition'],descriptor['seed']; target=root/f'runs/{condition}/seed_{seed}'
+    if condition!='E0':
+        from .selection import verify_selected_strength
+        verify_selected_strength(root)
     own=target/'checkpoint_lock.json'
     if own.exists():
         lock=verify_lock(own,boundary=root)
@@ -55,15 +58,6 @@ def official_checkpoint(root,run_id):
         deps={r['path']:r['sha256'] for r in descriptor['dependencies'].values()}
         if any(lock['dependencies'].get(k)!=v for k,v in deps.items()): raise ValueError('checkpoint lineage mismatch')
         source=own; authority=own
-    elif condition=='E1E2':
-        authority=root/'runs/E1E2/lock.json';bindings=verify_lock(authority,boundary=root)
-        if bindings['identity']!='official-bindings:E1E2' or any(f'seed_{s}/official_binding.json' not in bindings['files'] for s in (42,123,2026)):
-            raise ValueError('whole-triplet binding required')
-        binding=json.loads((target/'official_binding.json').read_text())
-        if binding['run_id']!=run_id or binding['dependencies']!=descriptor['dependencies']: raise ValueError('binding identity mismatch')
-        source=_inside(root,binding['source']['path']);lock=verify_lock(source,boundary=root)
-        if sha256_file(source)!=binding['source']['sha256'] or lock['files']['best_checkpoint.pt']!=binding['checkpoint_sha256']:
-            raise ValueError('binding source mismatch')
     else:
         raise ValueError('official training incomplete')
     required={'best_checkpoint.pt','last_checkpoint.pt','history.json','validation_at_best.json'}

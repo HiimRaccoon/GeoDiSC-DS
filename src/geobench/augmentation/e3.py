@@ -10,11 +10,13 @@ def generate_e3(root, descriptor, *, variant, reference=False, owner_token):
     if variant not in ('A1','A2','A3') or type(reference) is not bool or (reference and variant != 'A1'):
         raise ValueError('invalid E3 generation role')
     root=Path(root).resolve()
+    from ..selection import verify_selected_strength
+    record=verify_selected_strength(root)
     selection=root/'tuning/E2/selection/selection_lock.json'
     selected=verify_lock(selection,boundary=root)
     if selected['identity'] != 'selected-strength' or 'selected_strength.json' not in selected['files']:
         raise ValueError('selected strength required')
-    strength=json.loads((selection.parent/'selected_strength.json').read_text())['selected_strength']
+    strength=record['selected_strength']
     if descriptor.get('strength') != strength:
         raise ValueError('E3 must use the selected strength')
     dependencies={selection.relative_to(root).as_posix():sha256_file(selection)}

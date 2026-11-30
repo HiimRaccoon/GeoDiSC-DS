@@ -84,7 +84,7 @@ def test_dino_snapshot_rejects_wrong_checkpoint(tmp_path):
     with pytest.raises(ValueError): verify_model_snapshot(tmp_path,'dino',descriptor)
 
 
-def test_scoped_conformance_receipts_open_only_verified_role(tmp_path):
+def test_scoped_conformance_flags_cannot_replace_actual_gpu_probe_evidence(tmp_path):
     from geobench.preflight import CONFORMANCE_CHECKS,ROLE_REQUIREMENTS,assess_readiness
     from geobench.artifacts import publish_records,sha256_file
     evidence={}
@@ -99,8 +99,7 @@ def test_scoped_conformance_receipts_open_only_verified_role(tmp_path):
         path=publish_records(tmp_path,f'evidence/{name}',name,{'evidence.json':json.dumps(record).encode(),
                 'observations.txt':b'fixture operator observations'},dependencies,owner_token='fixture')
         evidence[name]={'path':path.relative_to(tmp_path).as_posix(),'sha256':sha256_file(path)}
-    result=assess_readiness(tmp_path,evidence)
-    assert result['roles']['classifier'] and not result['roles']['diffusion'] and not result['roles']['dino']
+    with pytest.raises(ValueError):assess_readiness(tmp_path,evidence)
 
 
 def test_tokenizer_audit_persists_geo_overflow_without_blocking_base(tmp_path,monkeypatch):

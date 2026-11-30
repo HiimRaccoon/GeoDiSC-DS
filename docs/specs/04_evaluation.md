@@ -1,10 +1,10 @@
 # 04 — Evaluation and Reporting Specification
 
-> **Workflow (2026-11-28):** Implementation completion means the production implementation exists and required local unit/integration tests pass, including fixture or mock tests where needed. Deployment verification means actual UIT environment, data, models, resources, recovery and shared-code runtime checks have passed with evidence. Scientific execution completion means the required official runs, evaluations and report locks exist and verify. Pending deployment evidence never blocks writing or locally testing independent implementation; it continues to gate the corresponding real artifact publication, jobs and scientific stages. Full scientific execution requires separate user approval. Confirmed research requirements and acceptance rules are unchanged.
+> **Workflow (2026-11-28):** Implementation completion means the production implementation exists and required local unit/integration tests pass, including fixture or mock tests where needed. Deployment verification means actual UIT environment, data, models, resources, recovery and shared-code runtime checks have passed with evidence. Scientific execution completion means the required official runs, evaluations and report locks exist and verify. Pending deployment evidence never blocks writing or locally testing independent implementation; it continues to gate the corresponding real artifact publication, jobs and scientific stages. Full scientific execution requires separate user approval. The user-confirmed 2026-11-30 protocol revision below governs tuning; all other confirmed research requirements remain unchanged.
 
 
-**Phiên bản:** 1.1\
-**Ngày:** 2026-11-26\
+**Phiên bản:** 1.2\
+**Ngày:** 2026-11-30\
 **Phạm vi:** Validation, final test, support-aware metrics và reporting cho sáu official conditions.\
 **Trạng thái:** EVAL-D01/D02 đã CONFIRMED. Chưa thực hiện inference, tính metrics hoặc tạo kết quả benchmark; verification khi triển khai được ghi tại mục 10.2.
 
@@ -13,10 +13,10 @@
 Nguồn có thẩm quyền:
 
 - [Markdown tổng thể](../GeoLocation_Benchmark__E0_E1E2_E3_Implementation_Ready.md), Section I, II.3 và VI: research questions, metric set, support policy và ablation.
-- [Common Spec v1.3](00_common.md): split/class/group identities, classifier preprocessing/runtime, evaluation contract, checkpoint selection, three-seed aggregation, official matrix và verified reuse.
-- [E0 Spec v1.1](01_E0_original.md): baseline membership, per-seed execution và artifact contract.
-- [E1E2 Spec v1.2](02_E1E2_hybrid_baseline.md): mean Validation Tail Macro F1 strength selection, official bindings và Base result reuse.
-- [E3 Spec v1.1](03_E3_geodisc_ds.md): A1–A4, shared artifacts, A3/A4 invariants và confirmed G01–G10.
+- [Common Spec v1.4](00_common.md): split/class/group identities, classifier preprocessing/runtime, evaluation contract, checkpoint selection, three-seed aggregation, official matrix và independent tuning/official execution.
+- [E0 Spec v1.2](01_E0_original.md): baseline membership, per-seed execution và artifact contract.
+- [E1E2 Spec v1.3](02_E1E2_hybrid_baseline.md): seed-2027 Validation Tail Macro F1 strength selection, independent official runs và Base result aliases.
+- [E3 Spec v1.2](03_E3_geodisc_ds.md): A1–A4, shared artifacts, A3/A4 invariants và confirmed G01–G10.
 
 Tài liệu này cụ thể hóa cách tính và lưu **đúng các metrics đã chốt**, không thêm metric, tuning parameter hoặc thay evaluation policy. Không định nghĩa lại training/generation algorithms. Validation và test là hai real splits đã khóa; dùng cùng policy nhưng có thể có evaluated class sets khác nhau.
 
@@ -27,8 +27,8 @@ Tài liệu này cụ thể hóa cách tính và lưu **đúng các metrics đã
 | Vai trò | Dữ liệu | Checkpoint/selection | Đầu ra được phép dùng cho |
 |---|---|---|---|
 | Epoch validation | Fixed real validation | Cuối mỗi training epoch; chọn best bằng overall Validation Macro F1 theo Common Spec | Monitoring và checkpoint selection |
-| E2 strength selection | Fixed real validation | Tại common best checkpoint của từng candidate/seed; mean Tail Macro F1 qua ba seeds | Chọn duy nhất strength từ grid đã khóa |
-| Final benchmark test | Fixed real test | Chỉ frozen best checkpoint thuộc official identity/binding hợp lệ | Main/ablation reporting; không lựa chọn lại model hoặc method |
+| E2 strength selection | Fixed real validation | Raw Validation Tail Macro F1 tại overall-validation-best checkpoint của từng strength, cùng independent tuning seed 2027 | Chọn duy nhất strength từ grid đã khóa |
+| Final benchmark test | Fixed real test | Chỉ frozen best checkpoint thuộc official run identity hợp lệ | Main/ablation reporting; không lựa chọn lại model hoặc method |
 
 Không dùng training pool, augmented images hoặc references làm evaluation membership. E0/E1E2/E3 dùng cùng manifests, labels, groups và evaluation support sets. Mỗi real evaluation record được tính đúng một lần; không deduplicate nội dung trong cùng split hoặc loại ảnh khó để thay số mẫu đã khóa.
 
@@ -45,14 +45,14 @@ Không dùng training pool, augmented images hoặc references làm evaluation m
 
 ### 2.3. Evaluation dependencies
 
-Trước inference, xác minh common data/split/class/group/support hashes, preprocessing/runtime identity và checkpoint/run identity. Final test còn yêu cầu run đã hoàn tất training, best-checkpoint lock và official binding nếu reuse E1E2.
+Trước inference, xác minh common data/split/class/group/support hashes, preprocessing/runtime identity và checkpoint/run identity. Final test còn yêu cầu run đã hoàn tất training, best-checkpoint lock; mọi E1E2 official checkpoint phải thuộc independent official run.
 
 Các pool/generation/cache dependencies được truy ngược qua run locks theo spec nhánh; evaluation không cần chạy lại generator, DINOv3 hoặc confuser mining. Verification requirements còn thiếu trong spec E3 không được ghi thành đã pass chỉ từ một score classifier.
 
 ```text
 Fixed real evaluation manifest + class/groups/support lock
                               │
-Frozen official best checkpoint / verified binding
+Frozen independently trained official best checkpoint
                               │
                               ▼
               Common preprocessing và inference
@@ -161,17 +161,17 @@ History ghi overall validation scores theo epoch, selected epoch/score và check
 
 `last_checkpoint.pt` phục vụ resume theo Common Spec, không phải một model ứng viên thêm cho final comparison. Resume/retry không reset best history hoặc tạo quyền chọn một epoch/seed khác sau khi thấy test.
 
-### 4.2. Strength selection và verified reuse
+### 4.2. Strength selection và tuning isolation
 
-E2 search có ba strengths × ba common seeds. Với mỗi strength, lấy Tail Macro F1 tại **common best checkpoint** của từng seed rồi tính mean qua đủ ba seeds; chọn mean lớn nhất, hòa thì strength nhỏ hơn. Không chọn checkpoint bằng tail score, không average best-tail epochs hoặc dùng test cho strength selection.
+E2 search có ba strengths `{0.25,0.35,0.50}` × independent seed `2027`: đúng ba full 20-epoch shared-trainer runs từ cùng pristine initialization 2027. Với từng strength, lấy raw Validation Tail Macro F1 tại overall Validation Macro F1 best checkpoint (earliest epoch cho exact tie). Chọn raw score lớn nhất; exact strength-score tie chọn strength nhỏ hơn. Không thay common checkpoint criterion hoặc average qua official seeds.
 
-Chỉ sau đủ nine-run evidence và selected-strength lock mới được verified bind cả ba selected executions làm official E1E2 theo Common Spec mục 9.3/E1E2 mục 6.4. Evaluator phải resolve official binding tới đúng immutable source checkpoint/history/config và xác minh hashes, không đổi candidate identity để giả lập fresh run.
+Selection chỉ nhận đầy đủ verified config/model/runtime/source/protocol/init dependencies, optimizer/RNG/model states, epoch traversal/steps, best/last/history lineage và shared-pool fairness. Schema-2 protocol cùng `tuning/E2/selection/selected_strength.json`/`selection_lock.json` giữ ba candidates, raw scores và `tuning_seed: 2027`.
 
-Unselected strength runs không có final benchmark test evaluation hoặc official report rows. Không đủ reuse evidence thì đi đúng fresh-three-seed path đã chốt; không chọn rerun riêng seed score thấp. Reused execution được tính đúng một official identity/seed.
+Cả ba tuning checkpoints validation-only và không bao giờ được test, kể cả selected strength. Sau selection và selected-pool freeze, official E1E2 train độc lập đủ seeds `[42,123,2026]`. Mọi official augmented run phụ thuộc selection; tổng benchmark 3 tuning + 18 official = 21 executions, không tính retries.
 
 ### 4.3. Final test gate
 
-Final test chỉ được dùng sau khi checkpoint của run đã chọn và khóa, đủ training completion/dependency evidence. Với reused E1E2, hoàn tất verification/binding của cả ba seeds trước final test như Common Spec; không test candidates để quyết định có reuse hay không.
+Final test chỉ dùng frozen best checkpoint của independent official run đã hoàn tất full training và verified dependencies. Mọi tuning checkpoint đều bị từ chối test eligibility; selected strength không làm thay run namespace hoặc checkpoint identity. E1E2 official runs dùng pristine official initializations và selected pool, không dùng tuning weights.
 
 Không tự thêm global gate buộc mọi condition phải hoàn tất cả 18 runs trước một per-run test hợp lệ: các specs hiện tại cho phép run đủ điều kiện được bàn giao evaluation. Tuy nhiên một bảng comparison hoàn chỉnh phải có đủ ba seeds của tất cả conditions trong bảng; benchmark hoàn chỉnh có đủ 18 official identities.
 
@@ -248,7 +248,7 @@ Base trỏ tới **cùng per-seed metrics/checkpoints/predictions của official
 
 ### 6.4. Per-seed và per-class tables
 
-Per-seed appendix ghi condition, seed, selected epoch, official/source-run identity, checkpoint hash, overall metrics và group metrics cho từng split. Không chỉ công bố seed đại diện hoặc seed tốt nhất.
+Per-seed appendix ghi condition, seed, selected epoch, official run identity, checkpoint hash, overall metrics và group metrics cho từng split. Không chỉ công bố seed đại diện hoặc seed tốt nhất.
 
 Per-class table giữ đủ 124 classes cho mỗi condition/seed/split:
 
@@ -274,7 +274,7 @@ Giữ run root theo specs đã chốt: `runs/<condition>/seed_<seed>/`. Mỗi of
 |---|---|
 | `predictions_val.csv`, `predictions_test.csv` | Mỗi real record một row, true/Top-1/Top-5 IDs và liên kết logits row |
 | `logits_val.npy`, `logits_test.npy` | Raw FP32 logits `[N_split,124]`, class columns theo common mapping; không thay bằng logits đã mask/rounded |
-| `confusion_matrix_val.csv`, `confusion_matrix_test.csv` | Raw integer 124×124 counts, row=true/column=predicted, mapping identity |
+| `confusion_matrix_val.csv`, `confusion_matrix_test.csv` | Raw integer 124 × 124 counts, row=true/column=predicted, mapping identity |
 | `per_class_metrics_val.csv`, `per_class_metrics_test.csv` | 124 rows/split, schema mục 6.4, N/A handling rõ |
 | `group_metrics.json` | Validation-at-best và final-test tách riêng; group F1/Recall, support và evaluated class IDs/counts |
 | `metrics.json` | Overall validation-at-best/final-test metrics, checkpoint/epoch/identity references; final-test chưa chạy là null |
@@ -287,11 +287,11 @@ Logits/CSV/metadata phải đủ để tính lại toàn bộ requested metrics 
 
 Validation predictions tại best checkpoint có thể được giữ khi best được commit hoặc export từ chính frozen best checkpoint trên real validation cùng identity. Nếu export lại, phải khớp validation evidence/history trong numerical contract đã khóa; không dùng một score mới để chọn lại best. Không bắt buộc persist logits/predictions của mọi epoch; history validation scores và selected-epoch provenance vẫn theo common checkpoint contract.
 
-### 7.2. Reused E1E2 artifacts
+### 7.2. Official E1E2 artifacts và report aliases
 
-Với verified reuse, official binding tham chiếu source training/checkpoint/validation evidence; không sửa immutable tuning namespace. Có thể tham chiếu đã verified validation artifacts bằng hash thay vì nhân bản file. Final-test outputs được publish trong **official namespace**, chỉ sau binding; không thêm test outputs vào unselected tuning runs.
+Ba official E1E2 runs có training/checkpoint/evaluation artifacts riêng trong official namespace, từ pristine initialization seeds 42/123/2026. Tuning seed-2027 namespace giữ nguyên validation evidence; không chứa final-test outputs và không được resolve làm official checkpoint.
 
-Base alias và main E1E2 cùng resolve một evaluation lock/seed/split; A4 main/ablation cũng vậy. Export/copy khi trình bày không làm thành một official execution mới và phải giữ source hash.
+Base alias và main E1E2 resolve cùng official evaluation lock/seed/split; A4 main/ablation cũng vậy. Presentation aliases không tạo execution mới hoặc cho phép dùng tuning checkpoint.
 
 ### 7.3. Coverage, recomputation và atomic publication
 
@@ -313,6 +313,7 @@ Viết outputs ở staging, chỉ atomic-publish evaluation lock khi coverage/me
 | `reports/main_comparison.csv` | Main overall/group tables mục 6.2, tham chiếu official aggregate rows |
 | `reports/ablation_comparison.csv` | Base/A1/A2/A3/A4 tables mục 6.3; alias-to-condition mapping, không double-count runs |
 | `reports/per_class_comparison.csv` | Per-class F1/Recall/support và summaries cho official conditions; 124 labels giữ nguyên |
+| `reports/cross_variant_duplicates.json` | Final file/pixel-hash comparison across all frozen official variant pools, including concurrently generated peers; diagnostics only, G09 unchanged |
 | `reports/final_report.md` | Research questions, support table, main/ablation results, per-seed appendix, confusion-matrix links, provenance và limitations |
 | `reports/report_lock.json` | Upstream evaluation locks, aggregation/presentation policy/config hashes và output checksums |
 
@@ -325,10 +326,10 @@ Report phải thể hiện:
 1. RQ1/RQ2, đúng main/ablation matrix, primary/secondary metric roles.
 2. Fixed real split identity, 124 output classes, evaluation support sets/counts và singleton limitation.
 3. Shared real/E1 pools, per-class tail budgets, selected strength, cached A2 bank/confusers và A3/A4 pool/step equality qua artifact references.
-4. Runtime/preprocessing/checkpoint policy identities, selected epoch từng seed và verified reuse/fresh status của E1E2.
+4. Runtime/preprocessing/checkpoint policy identities, selected epoch từng official seed, independent E1E2 lineage và isolated tuning seed 2027.
 5. Overall, group-wise, per-class results và confusion matrices; numeric values được dẫn về frozen prediction/checkpoint artifacts.
-6. Run accounting: 18 official identities; nếu verified reuse đủ ba selected runs thì 24 unique full classifier executions gồm 9 search và 15 official còn lại, 6 unselected search executions là overhead. Nếu dùng fresh path thì báo actual accounting theo Common Spec; generation/reference jobs và retries không phải thêm seeds.
-7. Generation attempts/accepted/rejected/shortage, training pool/step counts và các traces đã có trong specs nhánh như provenance/exposure diagnostics, không biến chúng thành classifier metrics mới hoặc dùng để chọn lại winner.
+6. Run accounting: **3 full tuning executions seed 2027 + 18 independent official executions = 21**, không tính retries. Mọi tuning checkpoint validation-only; Base/A4 aliases, generation/reference jobs và inference không tạo thêm classifier executions.
+7. Generation attempts/accepted/rejected/shortage, final `cross_variant_duplicates.json`, training pool/step counts và các traces đã có trong specs nhánh như provenance/exposure diagnostics, không biến chúng thành classifier metrics mới hoặc dùng để chọn lại winner.
 8. Kết quả không đổi/giảm, failure/resume/version history và các verification chưa hoàn tất; không ẩn runs score thấp hoặc báo model chưa hoàn tất như đã pass.
 
 Không gọi Macro F1 là “đánh giá trực tiếp đủ 124 lớp” khi ground-truth support không đủ. F1 của một class có rất ít real test samples có thể đổi mạnh do một prediction; luôn giữ support bên cạnh để diễn giải. Một generated reference centroid không tạo thêm evaluation support cho singleton.
@@ -345,16 +346,16 @@ Các tiêu chí sau là hợp đồng cho implementation, chưa phải kết qu�
 |---|---|---|
 | EVAL-AC01 | Validation/test membership là đúng locked real splits, đủ mỗi record một lần | Manifest/support identities và prediction coverage audit |
 | EVAL-AC02 | Inference dùng common preprocessing/runtime, không train-time augmentation/Mixup hoặc mask logits | Resolved config/hash, model mode và `[N,124]` logits artifacts |
-| EVAL-AC03 | Confusion matrix đủ 124×124, đúng row/column convention, row sums/supports và total N | Raw matrices, mapping hash, coverage/count consistency |
+| EVAL-AC03 | Confusion matrix đủ 124 × 124, đúng row/column convention, row sums/supports và total N | Raw matrices, mapping hash, coverage/count consistency |
 | EVAL-AC04 | Macro F1 chỉ average ground-truth-supported classes, unsupported class F1/Recall N/A | C_eval/support artifacts và per-class/count recomputation |
 | EVAL-AC05 | Predictions vào singleton/unsupported classes vẫn tính sai, không bỏ sample/cột | Full label-space predictions/matrices và counts |
 | EVAL-AC06 | Đúng metric set và definitions mục 3; không thêm metric hoặc adjusted variant | Metric config/schema và overall recomputation |
 | EVAL-AC07 | Group counts từ full-split confusion matrix, groups theo pre-augmentation n_train | Locked class_groups và group/per-class consistency |
 | EVAL-AC08 | Empty group nhận N/A, không 0; missing run nhận incomplete, không support-based N/A | Status/null/support evidence và aggregation validation |
 | EVAL-AC09 | Best checkpoint chọn overall Validation Macro F1, exact-score tie lấy earliest epoch | Full-precision epoch history, best-checkpoint identity/lock |
-| EVAL-AC10 | Strength selection dùng đủ ba seeds, mean validation tail score; không đổi checkpoint criterion | Nine-run selection lock/results, evaluated tail IDs và official binding |
+| EVAL-AC10 | Đủ ba seed-2027 strength runs, raw validation-tail score tại overall-best checkpoint và smaller-strength tie-break | Schema-2 protocol, verified checkpoint/fairness lineage và selected-strength lock |
 | EVAL-AC11 | Test chỉ dùng đủ điều kiện frozen official checkpoint, không candidates/last/best-seed selection | Test gate/dependency record và inference failure history |
-| EVAL-AC12 | Reused E1E2 đủ verification/binding ba seeds, source evidence bất biến, Base alias không double-count | Official bindings, source/evaluation hashes và matrix accounting |
+| EVAL-AC12 | Ba independent official E1E2 runs; toàn bộ tuning validation-only; tổng 21 executions | Official init/checkpoint identities, rejected tuning test eligibility và matrix accounting |
 | EVAL-AC13 | Từng metric có đủ ba raw seed values, mean ± sample std ddof=1, không pooling/ensemble | Per-seed/aggregate artifacts và recomputation |
 | EVAL-AC14 | Main tables đúng E0/E1E2/A4; ablation đúng Base/A1/A2/A3/A4, cùng aliases/evidence | Comparison tables và alias/checkpoint mapping |
 | EVAL-AC15 | Per-class đủ 124 labels, support/counts/N/A đầy đủ, không loại lớp khó | Per-class CSVs và report/support consistency |
@@ -374,10 +375,10 @@ Không có ngưỡng Accuracy/Macro F1 để quyết định benchmark có hợp
 | EVAL-D01 — Exact logit ties | Logits descending; ascending class ID cho exact ties, không tolerance/rounding | Toàn bộ classifier validation/tuning/test ranking và Top-1/Top-5 |
 | EVAL-D02 — Presentation formatting | Percentages hai decimals, mean ± sample std; bảo toàn full-precision raw values | Mọi rendered metric tables; không đổi raw metric/selection/aggregation |
 
-Người dùng đã xác nhận cả hai quyết định; không còn pending evaluation policy trong EVAL-D01/D02. Support denominator, metric set, checkpoint criterion, seed aggregation, strength protocol và research matrix giữ nguyên. Các decision/config hashes phải được khóa trước bước liên quan; xác nhận specification không đồng nghĩa verification đã chạy.
+Người dùng đã xác nhận cả hai quyết định; không còn pending evaluation policy trong EVAL-D01/D02. Support denominator, metric set, checkpoint criterion, official seed aggregation và official matrix giữ nguyên; strength protocol được thay theo revision 2026-11-30 tại mục 4.2. Các decision/config hashes phải được khóa trước bước liên quan; xác nhận specification không đồng nghĩa verification đã chạy.
 
 ### 10.2. Verification khi triển khai
 
-Chưa có trained models, predictions hoặc metrics để chứng minh acceptance criteria. Khi triển khai cần materialize/verify all locks, actual split supports, evaluator ranking/metric conformance, per-seed artifacts và reuse accounting. Các E3 snapshot/token/runtime requirements còn thiếu tiếp tục theo E3 Spec mục 13.3, không biến thành metrics mới hoặc yêu cầu sửa prompts trong task này.
+Chưa có trained models, predictions hoặc metrics để chứng minh acceptance criteria. Khi triển khai cần materialize/verify all locks, actual split supports, evaluator ranking/metric conformance, per-seed artifacts và 3-tuning/18-official independent execution accounting. Các E3 snapshot/token/runtime requirements còn thiếu tiếp tục theo E3 Spec mục 13.3, không biến thành metrics mới hoặc yêu cầu sửa prompts trong task này.
 
 Tài liệu này đặc tả evaluation/reporting; xem tasks.md cho trạng thái implementation và bằng chứng inference/report thực tế.

@@ -123,3 +123,11 @@ def test_a4_dataset_supplies_pixels_metadata_and_same_class_real_partners(tmp_pa
     assert float(anchor['images'].min()) >= 0 and float(anchor['images'].max()) <= 1
     partners=data.real_pool([7])
     assert partners[7]['ids']==['a'] and partners[7]['images'].shape==(1,3,384,896)
+
+
+@pytest.mark.parametrize('seed',[42,123,2026,2027])
+def test_production_loader_accepts_official_and_separate_tuning_seed(seed):
+    from geobench.training_data import make_loaders
+    train,validation,generator=make_loaders([0,1],[0],seed=seed)
+    assert generator.initial_seed()==seed and train.batch_size==validation.batch_size==128
+    assert train.num_workers==4 and train.sampler.generator is generator

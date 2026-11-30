@@ -46,7 +46,7 @@ def main(argv=None):
     tune_run = commands.add_parser('train-tuning')
     tune_run.add_argument('--root', required=True, type=Path)
     tune_run.add_argument('--strength', required=True, type=float, choices=(.25,.35,.5))
-    tune_run.add_argument('--seed', required=True, type=int, choices=(42,123,2026))
+    tune_run.add_argument('--seed', required=True, type=int, choices=(2027,))
     select = commands.add_parser('select-tuning')
     select.add_argument('--root', required=True, type=Path)
     e3 = commands.add_parser('generate-e3')
@@ -60,7 +60,6 @@ def main(argv=None):
     probe=commands.add_parser('probe-gpu');probe.add_argument('--root',required=True,type=Path)
     probe.add_argument('--role',required=True,choices=('classifier','diffusion','dino'))
     specs=commands.add_parser('freeze-specs');specs.add_argument('--root',required=True,type=Path)
-    fresh=commands.add_parser('plan-fresh-e1e2');fresh.add_argument('--root',required=True,type=Path);fresh.add_argument('--reason',required=True)
     materialize=commands.add_parser('stage-model');materialize.add_argument('--root',required=True,type=Path)
     materialize.add_argument('--role',required=True,choices=('classifier','diffusion','dino'))
     materialize.add_argument('--snapshot',required=True,type=Path);materialize.add_argument('--descriptor',required=True,type=Path)
@@ -72,7 +71,7 @@ def main(argv=None):
     probe_input.add_argument('--role',required=True,choices=('classifier','diffusion','dino'));probe_input.add_argument('--model-lock',required=True)
     for name in ('prepare-run','evaluate'):
         command=commands.add_parser(name);command.add_argument('--root',required=True,type=Path);command.add_argument('--run',required=True)
-    for name in ('freeze-selected-pool','bind-selected','report'):
+    for name in ('freeze-selected-pool','report'):
         command=commands.add_parser(name);command.add_argument('--root',required=True,type=Path)
     array=commands.add_parser('freeze-array');array.add_argument('--root',required=True,type=Path)
     array.add_argument('--name',required=True);array.add_argument('--tasks',required=True,type=Path)
@@ -160,9 +159,6 @@ def main(argv=None):
     elif args.command == 'freeze-specs':
         from .bindings import freeze_specs
         for path in freeze_specs(args.root,owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN')): print(path)
-    elif args.command == 'plan-fresh-e1e2':
-        from .bindings import plan_fresh_e1e2
-        print(plan_fresh_e1e2(args.root,args.reason,owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN')))
     elif args.command == 'probe-gpu':
         from .preflight import probe_gpu
         print(probe_gpu(args.root,args.role))
@@ -187,9 +183,6 @@ def main(argv=None):
     elif args.command == 'freeze-selected-pool':
         from .bindings import freeze_selected_pool
         print(freeze_selected_pool(args.root,owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN')))
-    elif args.command == 'bind-selected':
-        from .bindings import bind_selected_runs
-        print(bind_selected_runs(args.root,owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN')))
     elif args.command == 'evaluate':
         from .evaluation import evaluate_run
         print(evaluate_run(args.root,args.run,owner_token=os.environ.get('GEOBENCH_OWNER_TOKEN')))

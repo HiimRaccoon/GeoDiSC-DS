@@ -1,10 +1,10 @@
 # 01 — E0 Original Baseline Specification
 
-> **Workflow (2026-11-28):** Implementation completion means the production implementation exists and required local unit/integration tests pass, including fixture or mock tests where needed. Deployment verification means actual UIT environment, data, models, resources, recovery and shared-code runtime checks have passed with evidence. Scientific execution completion means the required official runs, evaluations and report locks exist and verify. Pending deployment evidence never blocks writing or locally testing independent implementation; it continues to gate the corresponding real artifact publication, jobs and scientific stages. Full scientific execution requires separate user approval. Confirmed research requirements and acceptance rules are unchanged.
+> **Workflow (2026-11-28):** Implementation completion means the production implementation exists and required local unit/integration tests pass, including fixture or mock tests where needed. Deployment verification means actual UIT environment, data, models, resources, recovery and shared-code runtime checks have passed with evidence. Scientific execution completion means the required official runs, evaluations and report locks exist and verify. Pending deployment evidence never blocks writing or locally testing independent implementation; it continues to gate the corresponding real artifact publication, jobs and scientific stages. Full scientific execution requires separate user approval. The user-confirmed 2026-11-30 protocol revision below governs tuning; all other confirmed research requirements remain unchanged.
 
 
-**Phiên bản:** 1.1\
-**Ngày:** 2026-11-26\
+**Phiên bản:** 1.2\
+**Ngày:** 2026-11-30\
 **Condition ID:** `E0`\
 **Phạm vi:** Original-only classifier baseline.\
 **Trạng thái:** Đặc tả để triển khai; chưa chạy training hoặc tạo experiment artifacts.
@@ -16,11 +16,11 @@ E0 đo hiệu quả phân loại quốc gia khi giữ nguyên phân bố long-ta
 Nguồn yêu cầu:
 
 - [Markdown tổng thể](../GeoLocation_Benchmark__E0_E1E2_E3_Implementation_Ready.md), Section I và Section III — E0 Original Baseline.
-- [Common Specification v1.3](00_common.md), áp dụng đầy đủ và là nguồn cấu hình dùng chung.
+- [Common Specification v1.4](00_common.md), áp dụng đầy đủ và là nguồn cấu hình dùng chung.
 
 Tài liệu này chỉ bổ sung hợp đồng riêng cho E0. Không có E0 override cho classifier, pretrained weights, preprocessing, optimizer, scheduler, precision, batch size, training seeds, số epochs, checkpoint selection hoặc metrics đã khóa ở Common Spec.
 
-| Nội dung kế thừa | Nguồn có thẩm quyền trong Common Spec v1.3 |
+| Nội dung kế thừa | Nguồn có thẩm quyền trong Common Spec v1.4 |
 |---|---|
 | Official matrix, paired comparison và shared real pool | Mục 2.1–2.2 |
 | Cleaned input, file/pixel identity, duplicate audit và fixed split | Mục 3–4 |
@@ -32,6 +32,8 @@ Tài liệu này chỉ bổ sung hợp đồng riêng cho E0. Không có E0 over
 | Artifact identity, locks và mismatch handling | Mục 10 |
 
 E0 chiếm một condition trong official matrix; chạy một classifier run cho mỗi training seed đã khóa tại Common Spec, tổng cộng **ba official E0 runs**. Resume/retry không tạo thêm official run identity. E0 không có hyperparameter search hoặc strength-tuning run riêng.
+
+E0 vẫn có ba independent official runs với seeds `[42,123,2026]`. Strength tuning của benchmark dùng riêng seed `2027` cho ba strengths và không thay E0 schedule/init/test policy. `initialize` tạo bốn pristine states (ba official, một tuning); mỗi E0 run chỉ load state cùng official seed. Toàn benchmark có 3 tuning + 18 official = 21 executions, không tính retries; mọi tuning checkpoint validation-only. E0 có thể chạy khi inputs riêng sẵn sàng, còn mọi official augmented run phải chờ frozen selection.
 
 ## 2. Training membership
 

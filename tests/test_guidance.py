@@ -55,3 +55,31 @@ def test_invalid_gamma_and_zero_corrupted_statistics_rejected():
     with pytest.raises(ValueError): corrupt_condition(condition,torch.ones_like(condition),1.1)
     with pytest.raises(ValueError): corrupt_condition(condition,torch.ones_like(condition),0.)
     with pytest.raises(ValueError): combine_predictions(torch.zeros(1,1,1,1),torch.ones(1,1,1,1),torch.zeros(1,1,1,1),gamma=float('nan'))
+
+
+@pytest.mark.parametrize('failure',['negative_norm','distance'])
+def test_failed_confuser_branch_keeps_available_prior_branch_evidence(failure):
+    import json
+    from geobench.augmentation.guidance import predict_step
+    from geobench.augmentation.quality import TechnicalRejection
+    class Net:
+        def __init__(self):self.calls=0
+        def __call__(self,latent,timestep,encoder_hidden_states):
+            self.calls+=1
+            value=([0.,1.,float('nan')] if failure=='negative_norm' else [1e19,-1e19,0.])[self.calls-1]
+            return type('Prediction',(),{'sample':torch.full_like(latent,value)})()
+    positive=torch.tensor([[[0.,1.],[2.,3.]]])
+    context={'unet':Net(),'latent':torch.zeros(1,1,1,1),'timestep':99,'index':0,'count':3,
+             'positive':positive,'confuser':positive+10,'baseline':torch.ones_like(positive),
+             'role':'final','class_id':1,'slot':2,'attempt':0,'variant':'A2'}
+    with pytest.raises(TechnicalRejection) as error:predict_step(context)
+    row=error.value.diagnostic
+    assert row['gamma']==0 and row['t_norm']==1
+    assert isinstance(row['positive_noise_seed'],int) and isinstance(row['confuser_noise_seed'],int)
+    assert row['positive_noise_seed']!=row['confuser_noise_seed']
+    assert row['baseline_norm'] is not None and row['positive_prediction_norm'] is not None
+    assert row['positive_statistics']['corrupted_std']>0 and row['confuser_statistics']['corrupted_std']>0
+    if failure=='distance':
+        assert row['d_pos']==[None] and row['d_neg'][0]==pytest.approx(1e38)
+        assert row['temperature']==0. and row['alpha']==.8
+    json.dumps(row,allow_nan=False)

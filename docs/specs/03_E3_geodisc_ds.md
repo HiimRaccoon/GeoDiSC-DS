@@ -1,10 +1,10 @@
 # 03 — E3 Geo-DiSC-DS Specification
 
-> **Workflow (2026-11-28):** Implementation completion means the production implementation exists and required local unit/integration tests pass, including fixture or mock tests where needed. Deployment verification means actual UIT environment, data, models, resources, recovery and shared-code runtime checks have passed with evidence. Scientific execution completion means the required official runs, evaluations and report locks exist and verify. Pending deployment evidence never blocks writing or locally testing independent implementation; it continues to gate the corresponding real artifact publication, jobs and scientific stages. Full scientific execution requires separate user approval. Confirmed research requirements and acceptance rules are unchanged.
+> **Workflow (2026-11-28):** Implementation completion means the production implementation exists and required local unit/integration tests pass, including fixture or mock tests where needed. Deployment verification means actual UIT environment, data, models, resources, recovery and shared-code runtime checks have passed with evidence. Scientific execution completion means the required official runs, evaluations and report locks exist and verify. Pending deployment evidence never blocks writing or locally testing independent implementation; it continues to gate the corresponding real artifact publication, jobs and scientific stages. Full scientific execution requires separate user approval. The user-confirmed 2026-11-30 protocol revision below governs tuning; all other confirmed research requirements remain unchanged.
 
 
-**Phiên bản:** 1.1\
-**Ngày:** 2026-11-26\
+**Phiên bản:** 1.2\
+**Ngày:** 2026-11-30\
 **Official condition IDs:** `E3-A1`, `E3-A2`, `E3-A3`, `E3-A4`\
 **Phạm vi:** CADS, DINOv3 Visual Confuser Mining + CCFG, Geo-preservation và Real–Synthetic Mixup.\
 **Trạng thái:** G01–G10 đã CONFIRMED theo xác nhận người dùng. Static inspection của official DiSC-DS đã hoàn tất; các verification/materialization requirements chưa thực hiện được tách riêng tại mục 13.3. Theo dõi implementation và actual generation/training evidence riêng trong tasks.md.
@@ -14,9 +14,9 @@
 Nguồn có thẩm quyền:
 
 - [Markdown tổng thể](../GeoLocation_Benchmark__E0_E1E2_E3_Implementation_Ready.md), Section V, VI và VII: công thức, hyperparameters và thiết kế E3.
-- [Common Spec v1.3](00_common.md): fixed split, singleton, fairness invariants, classifier/runtime, evaluation, reproducibility, checkpoint/resume, verified reuse và locking.
-- [E0 Spec v1.1](01_E0_original.md): real training pool dùng chung, membership identity và execution/artifact contract.
-- [E1E2 Spec v1.2](02_E1E2_hybrid_baseline.md): E2 Base và confirmed D01–D10, shared E1 pool, selected strength và generation/QC policy.
+- [Common Spec v1.4](00_common.md): fixed split, singleton, fairness invariants, classifier/runtime, evaluation, reproducibility, checkpoint/resume, independent tuning/official execution và locking.
+- [E0 Spec v1.2](01_E0_original.md): real training pool dùng chung, membership identity và execution/artifact contract.
+- [E1E2 Spec v1.3](02_E1E2_hybrid_baseline.md): E2 Base và confirmed D01–D10, shared E1 pool, selected strength và generation/QC policy.
 
 Các yêu cầu đã chốt được kế thừa nguyên vẹn; mục 13 ghi confirmed decisions và verification requirements riêng, không mở lại công thức, hyperparameters hoặc ablation. Các khác biệt với official DiSC-DS được ghi rõ là Geo-specific adaptations, không trình bày chúng là bản sao implementation upstream.
 
@@ -44,7 +44,7 @@ Official E1E2 = Base (E2)
       E3-A4 = Final E3
 ```
 
-Reuse official E1E2 per-seed results làm Base theo Common Spec, bao gồm verified reused selected-strength runs nếu hợp lệ. Không tạo E3-A0 hoặc classifier E2-only; không train A1 từ weights đã fine-tune của Base hoặc train A4 từ A3 checkpoint. Mỗi A1–A4 có ba classifier runs từ shared initial states theo common seeds, tổng cộng 12 E3 official identities trong matrix 18 runs.
+Reuse official E1E2 per-seed results làm Base alias trong bảng E3; các official E1E2 models phải train độc lập với seeds `[42,123,2026]` sau strength selection từ ba validation-only seed-2027 candidates. Không tạo E3-A0/E2-only hoặc warm-start A1/A4 từ trained Base/A3 checkpoints. Mỗi A1–A4 có ba independent official runs, tổng 12 E3 trong 18 official executions; toàn benchmark gồm 3 tuning + 18 official = 21 executions, không tính retries.
 
 ## 2. Shared membership, quota và cấu hình nền
 
@@ -490,13 +490,13 @@ Resume tại epoch boundary phải phục hồi common model/optimizer/scheduler
 |---|---|---|---|
 | E0 real pool | Common/E0 | E1E2 và A1–A4 | Đổi real membership theo variant |
 | E1 traditional pool | E1E2 | A1–A4 và mọi training seed | Generate E1 mới cho E3 |
-| Selected strength/E2 base config | E1E2 tuning/lock | A1–A4, Stage 1 references | Tune lại strength/sampler/runtime |
-| Official E1E2 results | E1E2, kể cả verified reuse | Base của E3 ablation | Thêm A0/E2-only hoặc warm-start E3 từ Base weights |
+| Selected strength/E2 base config | Ba seed-2027 validation runs và frozen selection lock | A1–A4, Stage 1 references | Tune lại strength/sampler/runtime |
+| Official E1E2 results | Ba independent official E1E2 runs | Base của E3 ablation | Thêm A0/E2-only hoặc warm-start E3 từ Base weights |
 | Reference bank/embeddings/centroids/confusers | A2 Stage 1 | A2 final generation, A3/A4 | Re-mine theo Geo prompt/seed hoặc đưa refs vào train |
 | Final A3 synthetic pool | A3 | A4 | Sinh pool A4 mới hoặc đổi accepted membership |
 | Shared classifier initialization | Common theo seed | Mọi official variant | Load trained checkpoint của variant trước làm initialization |
 
-A1 final synthetic, A2 references và A2/A3 final synthetic không phải cùng artifact chỉ vì cùng nguồn/seed hoặc cùng native size. A3 và A4 là ngoại lệ reuse pool được chỉ định rõ, không phải yêu cầu equality content giữa mọi ablations.
+A1 final synthetic, A2 references và A2/A3 final synthetic là các artifacts riêng. A3/A4 dùng chính một canonical pool. Generation so sánh file/pixel hashes với các peer variant pools đã publish và lock, ghi cross-variant duplicate diagnostics nhưng không reject chỉ vì trùng peer variant. Vì concurrent independent pools có thể chưa publish khi peer chạy, final report phải recompute `cross_variant_duplicates.json` từ toàn bộ frozen official pools. G09 reference–final rejection, retry cap và first-valid policy giữ nguyên.
 
 ## 11. Artifact dependencies và đầu ra
 
@@ -647,7 +647,7 @@ Các nhận xét trên hỗ trợ xác minh convention và báo cáo khác biệ
 
 | ID | Trạng thái hiện tại | Bằng chứng phải có trước bước liên quan |
 |---|---|---|
-| V01 — DINOv3 snapshot/processor | **Revision đã resolve; file contents chưa verified.** Metadata public có SHA/gated status, nhưng pinned config/processor endpoints không truy cập được trong phiên này; chưa tải weights | Snapshot đúng revision bằng access hợp lệ, file SHA-256 cho model/config/processor, actual official-processor resize/crop/normalization/H×W và FP32 batch-32 extraction identity. Không fallback model/processor |
+| V01 — DINOv3 snapshot/processor | **Revision đã resolve; file contents chưa verified.** Metadata public có SHA/gated status, nhưng pinned config/processor endpoints không truy cập được trong phiên này; chưa tải weights | Snapshot đúng revision bằng access hợp lệ, file SHA-256 cho model/config/processor, actual official-processor resize/crop/normalization/H × W và FP32 batch-32 extraction identity. Không fallback model/processor |
 | V02 — Prompt token audit | **Chưa chạy** vì chưa materialize locked SD1.5 tokenizer trong task viết spec | Token IDs/counts gồm special tokens cho toàn bộ rendered prompts, overflow report nếu có. Nếu overflow thì chặn generation liên quan và cần xác nhận prompt revision riêng **trước khi sửa**, không coi G06 là chấp thuận sẵn một shortened template |
 | V03 — Numerical/runtime conformance | **Chưa có code hoặc runtime evidence**; G08 mới là static inspection | Khi triển khai: evidence Eq. (1)–(11), G01 zero-std failure, G02 redraw/independence, G03 seed/source/noise pairing, G05 tie/failure handling, G07 pre-normalization mixing và G09 retry cap đúng confirmed spec; không claim upstream parity |
 | V04 — Artifact/lock materialization | **Chưa tạo execution artifacts**; source revision G08 và model revision G04 đã ghi, nhưng actual outputs/config locks chưa có | Immutable E2/Geo model/library identities, frozen reference hash index trước final acceptance, `.npy` row mappings/dtypes/shapes, per-timestep JSONL, Mixup RNG state và resume/pool locks. Không publish pool/run chỉ từ policy confirmation |

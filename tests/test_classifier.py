@@ -21,6 +21,8 @@ def test_classifier_uses_verified_weights_and_124_outputs(tmp_path, monkeypatch)
     assert model(torch.zeros(1,2)).shape==(1,124)
     other=build_classifier(path,sha256_file(path),seed=42)
     assert torch.equal(model.classifier[1].weight,other.classifier[1].weight)
+    tuning=build_classifier(path,sha256_file(path),seed=2027)
+    assert not torch.equal(model.classifier[1].weight,tuning.classifier[1].weight)
     assert all(p.requires_grad for p in model.parameters())
 
 
@@ -44,8 +46,8 @@ def test_initializations_are_frozen_per_seed_with_runtime_dependencies(tmp_path,
     (stage/'runtime.json').write_text(json.dumps(runtime_receipt(weights='models/efficientnet/weights.pt',weights_sha256=sha256_file(weights/'weights.pt'))))
     runtime_lock=publish_lock(runtime,{'identity':'shared-runtime','files':['runtime.json'],'dependencies':{'models/efficientnet/lock.json':sha256_file(model_lock)},'artifact_root':tmp_path,'claim':token})
     index=create_initializations(tmp_path,owner_token='fixture')
-    assert len(verify_lock(index,boundary=tmp_path)['dependencies']) == 3
-    for seed in (42,123,2026):
+    assert len(verify_lock(index,boundary=tmp_path)['dependencies']) == 4
+    for seed in (42,123,2026,2027):
         path=tmp_path/f'initializations/seed_{seed}/lock.json'
         lock=verify_lock(path,boundary=tmp_path)
         assert lock['identity']==f'initialization:{seed}'

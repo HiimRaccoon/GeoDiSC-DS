@@ -1,6 +1,6 @@
 # GeoLocation Geo-DiSC-DS Implementation Plan
 
-> **Workflow:** Implement T01–T11 in dependency order or interleave independent work; complete local fixture and integration tests before deployment. The user has authorized implementation and later deployment verification. Full scientific execution requires separate approval.
+> **Workflow:** Implement T01–T11 in dependency order or interleave independent work; complete local fixture and integration tests before deployment. This review revision ends after local verification, commit and push. UIT deployment is deferred; full scientific execution requires separate approval.
 
 **Goal:** Xây benchmark tái lập được cho E0, E1E2 và E3-A1–A4, chạy trên UIT Slurm và xuất đầy đủ evidence/results theo các specs đã chốt.
 
@@ -8,20 +8,20 @@
 
 **Tech Stack:** Python trong môi trường UIT đã xác minh; PyTorch/torchvision, diffusers, transformers/Hugging Face Hub, NumPy, Pillow, PyYAML và pytest. Dùng Python standard library cho CLI, CSV/JSON/JSONL, hashing và filesystem publication; Slurm 25.05 qua Bash. Khóa **actual compatible versions**, không tự nâng shared environment hoặc chọn package versions theo scores.
 
-**Spec:** [Master Markdown](GeoLocation_Benchmark__E0_E1E2_E3_Implementation_Ready.md), [Common v1.3](specs/00_common.md), [E0 v1.1](specs/01_E0_original.md), [E1E2 v1.2](specs/02_E1E2_hybrid_baseline.md), [E3 v1.1](specs/03_E3_geodisc_ds.md), [Evaluation v1.1](specs/04_evaluation.md).
+**Spec:** [Master Markdown](GeoLocation_Benchmark__E0_E1E2_E3_Implementation_Ready.md), [Common v1.4](specs/00_common.md), [E0 v1.2](specs/01_E0_original.md), [E1E2 v1.3](specs/02_E1E2_hybrid_baseline.md), [E3 v1.2](specs/03_E3_geodisc_ds.md), [Evaluation v1.2](specs/04_evaluation.md).
 
-**Status:** T01–T11 local implementation is complete; `tasks.md` records the 219-test regression evidence and the still-pending actual deployment/scientific gates. Separate milestones are: (1) implementation complete when T01–T11 production code and local tests pass, (2) deployment verified when actual UIT evidence and runtime checks pass, and (3) scientific execution complete after approved official runs, evaluation and reporting locks. A pending UIT check does not block coding or fixture tests.
+**Status:** The 2026-11-30 protocol and review follow-ups passed the final-source regression: **351 tests**, with evidence in `tasks.md`. The historical base at `6f8a070` had 219 tests. Deployment verification and scientific execution remain separate and require actual evidence. No UIT deployment or scientific jobs are authorized by this review revision.
 
 ## Global Constraints
 
 - Cleaned input: 49.997 JPG / 124 classes; không cleaning lại, không sửa dataset, không import split/experiment artifacts cũ.
 - Fixed split mới theo Common Spec, split seed 42; exact duplicates qua file SHA-256 và decoded RGB hashes phải cùng split, giữ quota; conflict/infeasible allocation block freeze.
-- Training seeds `[42,123,2026]`, augmentation seed 314159; shared classifier initial state theo seed.
+- Official training seeds `[42,123,2026]`, independent tuning seed `2027`, augmentation seed 314159; four pristine classifier initial states, paired within each seed role.
 - EfficientNet-B0 input `896 × 384`, tensor `[B,3,384,896]`, center letterbox giữ tỷ lệ; batch 128, FP32, AMP OFF và toàn bộ common runtime giữ nguyên.
 - Shared E0 real pool và E1 traditional pool; E1 medium target 100, E2/E3 tail target `min(100,5*n_train)`, singleton không final synthetic/Mixup.
 - E2: SD1.5 img2img, DPM-Solver++ realization D04, 50 configured steps, CFG 2.0, batch 1, native reflection-pad `/8` rồi crop; không TI/LoRA.
 - D01–D10, G01–G10 và EVAL-D01/D02 đã confirmed; không thay equations, prompt text, hyperparameters hoặc ablation để khớp code upstream hay tài nguyên server.
-- Strength grid `{0.25,0.35,0.50}`, đủ ba seeds/strength; checkpoint theo overall Validation Macro F1, strength theo mean Validation Tail Macro F1, exact tie lấy strength nhỏ hơn.
+- Strength grid `{0.25,0.35,0.50}`, one full 20-epoch run/strength at seed 2027; shared trainer/init/runtime. Overall Validation Macro F1 selects checkpoint (earliest exact tie); raw Validation Tail Macro F1 at that checkpoint selects strength (smaller-strength exact tie). Freeze selection before all official augmented runs; tuning is validation-only.
 - References: 124 × 20 CADS synthetic, training sources only; frozen DINOv3 CLS 768, checkpoint/revision/processor G04, FP32 batch 32; references không vào classifier training.
 - A2 cache được dùng nguyên ở A3/A4. A4 dùng nguyên pool A3 và cùng optimizer steps; only same-class Mixup, trước normalization, đúng ratio/lambda/RNG đã chốt.
 - QC chỉ technical/hash duplicate, first-valid tối đa 5 attempts/output slot; shortage/identity/leakage block publication. Không semantic filtering/quality thresholds.
@@ -34,7 +34,7 @@
 2. **Retry làm lệch paired source/noise giữa strengths/variants:** seeds/index theo slot/attempt, không theo completion order; Tasks 5/7 kiểm tra first-valid và stable pairing.
 3. **CCFG positive distance vô tình dùng raw prediction hoặc mean thay sum:** Task 7 kiểm tra CFG-derived distance và CHW sum với numeric fixture.
 4. **Slurm timeout/requeue bị xem như stage success hoặc tạo hai writers:** Tasks 4/6/10 kiểm tra interrupted publication, epoch rollback và lock/job ownership.
-5. **Reference leakage và double-count official reuse:** Tasks 8/11 kiểm tra cross-role duplicate rejection, official binding, Base/A4 aliases và 18-run accounting.
+5. **Reference leakage, incomplete search evidence and accidental tuning test:** Tasks 8/9/11 verify G09, full checkpoint/protocol/init/fairness lineage, independent official training, final cross-variant duplicate diagnostics, Base/A4 aliases and 21-execution accounting.
 
 ---
 
@@ -106,7 +106,7 @@ tests/
 | mining | `build_references(root: Path) -> Path`; `mine_confusers(root: Path) -> Path` | Reference lock → model/processor extraction → feature/mining locks |
 | mixup | `mix_batch(batch: dict, context: dict) -> tuple[dict,dict]` | Thay eligible anchors trước normalization, giữ labels/counts; independent RNG |
 | training | `train_run(root: Path, run_id: str) -> Path` | Verify descriptors/locks, shared init hoặc compatible resume, full schedule và checkpoint lock |
-| evaluation | `evaluate_run(root: Path, run_id: str, split: str) -> Path` | Resolve official binding/checkpoint, common inference, frozen outputs |
+| evaluation | `evaluate_run(root: Path, run_id: str, split: str) -> Path` | Resolve independent official checkpoint, common inference, frozen outputs |
 | reporting | `write_reports(root: Path) -> Path` | Chỉ đọc verified evaluation locks để aggregate/render đúng aliases |
 | preflight | `inspect_deployment(root: Path, profile: dict) -> Path`; `probe_gpu(root: Path, role: str) -> Path` | Deployment evidence trước freeze; không selection theo validation/test |
 
@@ -175,15 +175,15 @@ Preflight ở đây là deployment work được người dùng yêu cầu, khô
 ### 3.2. Isolated GPU readiness probes
 
 - Start `mig3-71` với `--gres=gpu:3g.71gb:1`, account/partition đã verify. Ghi actual device/MIG identity, driver, PyTorch/CUDA/cuDNN, environment và code/config hashes.
-- Classifier probe dùng **full batch `[128,3,384,896]`**, common model/loss/optimizer FP32, AMP OFF, forward/backward/update và optimizer-state allocation thật; kiểm tra cả inference và A4 mixing path bằng fixture hợp lệ, không đổi anchors/steps.
-- Diffusion probe dùng native padded source sizes, generation batch 1, SD1.5 locked runtime; bao phủ configured strength grid và tối đa ba guidance branches/Geo conditioning. Chỉ training-source images được dùng; không chọn settings theo chất lượng hoặc validation/test scores.
-- DINOv3 probe dùng pinned model/official processor, FP32 batch 32 và partial last batch. Không fallback checkpoint/processor nếu access chưa sẵn sàng.
-- Sau warmup ổn định, ghi full-step CUDA peak allocated/reserved memory, observed device memory, step/epoch hoặc image latency và throughput với số iterations/duration đã ghi rõ. Tách measurements theo workload và end-to-end DataLoader path; không so throughput thành benchmark performance metric.
+- Classifier probe dùng actual shared model/trainer/loader và A4 hook: measured train/update batches 128 và 1, input `[B,3,384,896]`, FP32/AMP OFF, optimizer allocation; inference batches 128 và 1 với logits `[B,124]`. Discard warmup và toàn bộ disposable training state.
+- Diffusion probe dùng matched real training source/country/class metadata ở cả `1536 × 662` và `1030 × 703`, native padding/crop, batch 1; đo đủ 2 sizes × 3 strengths × A2/A3 = 12 workloads với ba guidance branches. Ghi source IDs, shapes/padding, configured/active/guidance steps và per-workload runtime; giữ nguyên prompts, token overflow vẫn block affected workload, không semantic filter.
+- DINOv3 probe dùng pinned model/official processor, frozen FP32 batch 32 rồi partial batch 1, CLS `[B,768]`; ghi actual processor input shapes/dtype. Không fallback checkpoint/processor nếu access chưa sẵn sàng.
+- Sau discarded warmup, ghi CUDA peak allocated memory, actual device memory, finite elapsed time/count/throughput và observations. Probe receipt lưu full source/package/Python/GPU/driver/CUDA/cuDNN runtime, config hashes, model lock và source/input/data-readiness dependencies; allocated account/partition/QoS/GRES/CPU/RAM/walltime được đọc từ `scontrol show job --oneliner`/typed AllocTRES, không tin env resource claims.
 - Nếu `mig3-71` không đủ, thử **cùng research config** trên `mig7-141`/`gpu:7g.141gb:1`. Nếu cả hai không đáp ứng, block và báo constraint; không tự giảm batch/resolution, bật AMP, đổi attention/backend hoặc thêm accumulation.
 - Chọn và khóa deployment profile trước tuning/main runs. Mọi classifier runs dùng một common profile; mọi E2/E3 generation dùng cùng generation profile. Role DINOv3 có thể có profile riêng đã verify, nhưng không đổi processor/runtime. Không chuyển profile giữa strengths/ablations để hoàn tất riêng run.
 - Hủy probe model/optimizer/BatchNorm/scaler state, reset RNG và reload đúng shared initialization trước training. Probe updates không được tính vào official steps hoặc checkpoints.
 
-Lưu `deployment/preflight.json`/logs cùng frozen environment/profile/model identity. Không ghi bằng chứng memory/throughput chưa đo thành pass. Đây không phải batch-size search hoặc training hyperparameter tuning.
+Lưu versioned locked preflight/probe receipts và logs cùng frozen environment/profile/model identity. V08/V09/V10 evidence.json có reviewed `profile`, full `execution_runtime`, `model_lock`, `probe_lock`; probe lock là dependency. Readiness đối chiếu measured allocation/memory, current source/packages/CUDA/config và đầy đủ role workload/dependencies; conformance booleans một mình không mở gate. V03 có primary `profile` cho submission và có thể có reviewed `role_profiles` mapping classifier/diffusion/dino sang profiles riêng. Mỗi probe khớp profile của role đó; submission chỉ áp expected allocation profile lên các role thực sự được array yêu cầu. Thiếu DINO evidence không chặn classifier hoặc diffusion. Không ghi bằng chứng memory/throughput chưa đo thành pass. Đây không phải batch-size search hoặc training hyperparameter tuning.
 
 ### 3.3. Verification register phải được đóng trước bước liên quan
 
@@ -199,7 +199,7 @@ Lưu `deployment/preflight.json`/logs cùng frozen environment/profile/model ide
 | E3 V04 | Actual `.npy` mappings/shapes, JSONL diagnostics, frozen bank index, pool/run locks và resume states | Tasks 1/5/8/11 trước downstream publication |
 | Dataset/split | Actual counts/readability, duplicate labels/feasibility, support sets và content hashes | Task 2, trước split lock |
 | Recovery | Signal/requeue/timeout permission, one-writer behavior, epoch/checkpoint time so với walltime | Tasks 6/10, trước long jobs |
-| Evaluation | Exact-tie ranking, support-aware recomputation, percentage formatting và reuse identity | Tasks 3/11, trước validation/official publication |
+| Evaluation | Exact-tie ranking, support-aware recomputation, percentage formatting và independent official/tuning identity | Tasks 3/11, trước validation/official publication |
 
 G08 source inspection **đã hoàn tất** ở E3 Spec, pin commit `5d0585a9a007c07f1742d5fd187528872d6c8e64`; giữ Geo differences, không sửa master để khớp upstream. Tests/runtime realization vẫn chưa có. Không còn pending policy trong D01–D10/G01–G10/EVAL-D01/D02; resource/access/overflow evidence không được ngầm chuyển thành quyền thay policy.
 
@@ -222,30 +222,30 @@ Job arrays dùng `SLURM_ARRAY_TASK_ID` để lookup frozen rows; task index khô
 | E0 training, 3 seeds | GPU array | Shared locks + E0 pool | 3 complete E0 checkpoint locks |
 | E1 generation | CPU | Data/E0/config locks | One E1 pool lock |
 | E2 generation, 3 strengths | GPU array, one pool/writer per strength | Data/E0/E1 và generation config | 3 candidate pool + hybrid manifest locks |
-| E2 search, 9 rows | GPU array | Candidate pools, E1, shared runtime/init | Full candidate run evidence |
-| Strength select + official E1E2 bind | CPU | All 9 candidate runs | Selection lock + 3 verified official bindings, hoặc fresh-three-seed path |
-| CADS reference bank | GPU, one bank writer | Selected strength/base config, real train/E2 final hashes | 124×20 bank lock |
+| E2 search, 3 rows at seed 2027 | GPU array | Candidate pools, E1, shared runtime, pristine init 2027, schema-2 protocol | Three full 20-epoch validation-only candidate checkpoints |
+| Strength selection + independent official E1E2 | CPU select, GPU training | Three fully verified tuning runs; selection/pool freeze before training | Selection lock, then three independent official checkpoint locks at 42/123/2026 |
+| CADS reference bank | GPU, one bank writer | Selected strength/base config, real train/E2 final hashes | 124 × 20 bank lock |
 | A1 final generation | GPU, one pool writer | Selected base/strength, bank hash index | A1 final/hybrid pool locks; không cần DINO mining |
 | DINOv3 mining | GPU extraction + CPU cosine | Bank và verified model/processor | Feature/mining/confuser locks |
 | A2/A3 final generation | GPU, distinct pool writers | Same bank/mining cache, selected config; A3 token audit | A2/A3 pool locks |
 | A3→A4 binding | CPU | A3 canonical pool, confirmed Mixup config | A4 pool reference/identity |
-| E3 classifier runs, 4×3 | GPU arrays by ready pool | Own pool + shared init/runtime | 12 checkpoint locks |
-| Official evaluation | GPU inference + CPU metrics | Per-run frozen best/official binding, fixed real splits | Evaluation locks |
-| Main/ablation reporting | CPU | All required official evaluation locks | Report lock |
+| E3 classifier runs, 4 × 3 | GPU arrays by ready pool | Own pool + shared init/runtime | 12 checkpoint locks |
+| Official evaluation | GPU inference + CPU metrics | Per-run independent official frozen best, fixed real splits | Evaluation locks |
+| Main/ablation reporting | CPU | All 18 official evaluations and frozen pools | Report lock plus final cross_variant_duplicates.json |
 
 Source/generation/mining jobs không cần E0 trained weights. A1 sampler không dùng DINO/CCFG nhưng final acceptance phải có bank hashes cho G09; bank không phụ thuộc A1 final pool nên không có vòng. A2/A3 chỉ dùng cùng cached mapping. A4 không có generation job.
 
-Initial implementation chạy một sequential writer cho mỗi pool/class-order domain, không chia một pool thành nhiều concurrent class writers vì exact-duplicate acceptance có deterministic order. Parallelize **independent pools/strengths/runs**, không thêm distributed generation coordinator.
+Initial implementation chạy một sequential writer cho mỗi pool/class-order domain, không chia một pool thành nhiều concurrent class writers vì exact-duplicate acceptance có deterministic order. Parallelize **independent pools/strengths/runs**, không thêm distributed generation coordinator. Generation records peer variant pools already published and locked, compares exact file/pixel hashes and logs collisions without rejecting. Final reporting recomputes cross-variant duplicates from all frozen official pools, covering peers that were concurrent; shared real/E1 rows and A3/A4 aliases are excluded. G09 reference–final rejection and first-valid retry limits stay unchanged.
 
-`afterok` descendants của failed jobs có thể cần submit lại dependencies sau recovery; không giả định requeue parent tự sửa mọi dependency. Chỉ submit downstream khi upstream đã có lock hợp lệ và lưu mới JobID relationships. `afterany` chỉ dùng cho status/incident collection, không mở training/report gate. [Dependency semantics](https://slurm.schedmd.com/sbatch.html)
+`afterok` descendants của failed jobs có thể cần submit lại dependencies sau recovery; không giả định requeue parent tự sửa mọi dependency. Chỉ submit downstream khi upstream đã có lock hợp lệ và lưu mới JobID relationships. Replacement phải dùng same-owner authenticated submission, latest predecessor, cùng frozen task semantics và chỉ unfinished output rows. Kiểm tra tất cả sacct allocation states terminal và không còn live master/array JobID trong squeue; unknown/pending submission outcome chặn retry. Ledger lease và output-directory conflict checks ngăn duplicate writers; downstream afterok phải trỏ latest verified JobID. `afterany` chỉ dùng cho status/incident collection, không mở training/report gate. [Dependency semantics](https://slurm.schedmd.com/sbatch.html)
 
 ### 4.3. Walltime và resumability
 
 Request maximum permitted walltime đã verify cho long workloads; nếu tổng job dài hơn limit thì tiếp tục bằng cùng logical run trên allocations kế tiếp. Không rút schedule hoặc bỏ epochs cho vừa một job.
 
-Plan signal trước timeout, chọn grace từ measured worst epoch/checkpoint duration; wrapper/worker phải xử lý signal để dừng nhận unit mới và commit safe boundary. Không tạo mid-epoch resume. Nếu epoch không kịp commit, allocation sau restore last completed epoch rồi replay. Generation commit ở slot/job boundaries. Cần verify signal forwarding và requeue permissions ở UIT; `--requeue` không tự tạo application checkpoint. [Slurm signal/requeue options](https://slurm.schedmd.com/sbatch.html), [scontrol recovery commands](https://slurm.schedmd.com/scontrol.html).
+Plan signal trước timeout bằng `--signal=B:USR1@<grace>`, chọn grace từ measured worst epoch + checkpoint duration. Maximum walltime phải đủ signal window, một epoch/checkpoint và allowance 60 giây cho early warning; impossible window bị reject. Bash wrapper khởi động srun, trap USR1/TERM rồi forward USR1 để request safe boundary, chờ child hoàn tất và giữ exit status; `srun --ignore-signals=TERM` tránh TERM thành KILL. Python supervisor chuyển stop signal tới worker để dừng nhận unit mới và commit safe boundary. Không tạo mid-epoch resume. Nếu epoch không kịp commit, allocation sau restore last completed epoch rồi replay. Generation commit ở slot/job boundaries. Cần verify signal forwarding và requeue permissions ở UIT; `--requeue` không tự tạo application checkpoint. [Slurm signal/requeue options](https://slurm.schedmd.com/sbatch.html), [scontrol recovery commands](https://slurm.schedmd.com/scontrol.html).
 
-Checkpointed-but-incomplete stage không exit thành công như stage completed để release `afterok`; ghi resumable status và tiếp tục/re-submit cùng descriptor. Sau một timeout, không retry numerical/data errors vô hạn như lỗi hạ tầng. Nếu một full epoch không thể hoàn tất trong maximum effective allocation, block và báo resource constraint, không tự thêm mid-epoch policy.
+Training không checkpoint ở epoch 0 nếu signal đến trước epoch đầu; generation drain ở next slot boundary, giữ ledger/staging để resume và không publish partial pool. Checkpointed-but-incomplete stage không exit thành công như stage completed để release `afterok`; ghi resumable status và tiếp tục/re-submit cùng descriptor. Sau một timeout, không retry numerical/data errors vô hạn như lỗi hạ tầng. Nếu một full epoch không thể hoàn tất trong maximum effective allocation, block và báo resource constraint, không tự thêm mid-epoch policy.
 
 ## 5. Complete benchmark protocol và accounting
 
@@ -263,17 +263,17 @@ Checkpointed-but-incomplete stage không exit thành công như stage completed 
 
 ### 5.2. Execution order và selection
 
-1. Tạo new inventory/split/supports, shared E0/E1 pools, resolved runtime/model locks và three initial states. E0 có thể chạy khi dependencies riêng sẵn sàng.
-2. Sinh E2 tail pools cho đúng ba strengths, same paired sources/VAE/latent seeds, same E1/real pools và budgets. Freeze hybrid manifest từng candidate trước search.
-3. Train đủ **9 candidate executions**, ba strengths × `[42,123,2026]`, full common schedule. Mỗi run chọn best theo overall Validation Macro F1; lấy Tail Macro F1 tại checkpoint đó.
-4. Select theo mean tail score ba seeds; exact tie chọn smaller strength. Khóa s*, không test unselected candidates hoặc retune ở E3.
-5. Verify/reuse cả ba selected executions bằng official binding downstream, không sửa candidate checkpoints. Nếu không đủ verification, fresh cả ba official E1E2 runs, không rerun riêng seed thấp.
-6. Tạo references/bank/mining/cache rồi final A1/A2/A3 pools theo graph; same selected E2 config/strength. Reuse nguyên A3 pool cho A4, không generation mới.
-7. Chạy đủ 12 E3 official runs từ shared initial state tương ứng seed, không warm-start từ trained Base/variant khác. A4 chỉ khác Mixup, cùng anchors/steps A3.
-8. Final test chỉ frozen official best checkpoint; reused E1E2 phải bind đủ bộ ba trước test. Không thêm global policy buộc đợi mọi 18 runs trước một per-run evaluation hợp lệ; report hoàn chỉnh cần đủ evidence của bảng.
-9. Aggregate đúng metrics/support policies qua ba seeds; main E0/E1E2/A4 và ablation Base/A1/A2/A3/A4 resolve cùng official artifacts. Render percentages `.2f`, std cũng nhân 100; không rounding raw values.
+1. Tạo new inventory/split/supports, shared E0/E1, resolved runtime/model locks và bốn pristine initial states: 42/123/2026 official, 2027 tuning. E0 chạy khi dependencies riêng sẵn sàng.
+2. Sinh/freeze E2 pools và canonical hybrid manifests cho ba strengths, same paired sources/VAE/latent streams, E0/E1 và per-class budgets. Freeze schema-2 tuning protocol trước search.
+3. Train đúng **3 candidate executions**, strengths `{0.25,0.35,0.50}` × seed 2027, mỗi run full 20-epochs cùng shared trainer/init 2027. Checkpoint chọn overall Validation Macro F1, earliest exact tie; lấy raw Validation Tail Macro F1 tại checkpoint đó.
+4. Verify full config/model/runtime/source/protocol/init, model/optimizer/RNG state, epoch traversal/steps, best/last/history lineage và fairness trước selection. Chọn raw tail score lớn nhất; exact tie smaller strength. Publish `tuning/E2/selection/selected_strength.json` và `selection_lock.json`; schema records `protocol_version:2`, `tuning_seed:2027`, scores và ba run refs.
+5. Freeze selected candidate pool unchanged. Train cả ba official E1E2 runs độc lập từ pristine init 42/123/2026. Mọi official augmented run chờ selection; mọi tuning checkpoint luôn validation-only, không official promotion/test.
+6. Tạo CADS reference bank, cached DINO mining và final A1/A2/A3 pools theo dependency graph; cùng frozen strength/config. A4 reuse exact A3 pool, không generate mới. Peer variant collisions chỉ log; G09 reference/final collisions vẫn reject theo retry policy.
+7. Train đủ 12 E3 official runs từ pristine init cùng official seed, không warm-start trained Base/variant khác. A3/A4 giữ cùng anchors/steps, chỉ A4 bật Mixup.
+8. Per-run final test chỉ frozen independent official best checkpoint đã đủ dependencies; không cần đợi cả 18 để test một run hợp lệ. Tuning namespace luôn bị từ chối test. Consumers train/evaluate/generate-E3/freeze-selected-pool revalidate current three-run selection, không chỉ accept lock identity hoặc legacy selected-strength record.
+9. Aggregate official metrics qua seeds 42/123/2026; main E0/E1E2/A4 và ablation Base/A1/A2/A3/A4 dùng cùng underlying official artifacts. Raw values full precision; rendered percentages `.2f`, sample std ddof1. Final report recomputes all-pool `cross_variant_duplicates.json`.
 
-Với verified reuse: **24 unique full classifier executions = 9 search + 3 E0 + 12 E3**, trong đó selected three search runs là ba official E1E2 identities; chỉ **6 unselected search executions** là overhead ngoài 18 official identities. Nếu fresh path: **27 executions = 9 search + 18 fresh official**, chưa tính failed attempts/retries. Không đếm Base/A4 report aliases, Slurm retries, inference hoặc generation jobs thành classifier seeds.
+**21 unique full classifier executions = 3 tuning + 18 independent official**, không tính failed attempts/retries. Pool reuse, Base/A4 report aliases, inference và generation không tạo thêm classifier identities.
 
 ## 6. Implementation phases và tasks
 
@@ -288,7 +288,7 @@ The detailed steps below retain the implementation procedure; their historical c
 | T06 | Model/discarded-probe runtime → shared initializations → manifest loaders → shared trainer/checkpoint/export; interruption/resume and full A4 fixture | Actual GPU determinism, throughput and measured epoch/checkpoint grace |
 | T07 | Shared T05 sampler → CADS/CCFG/Geo equations, independent streams and strict diagnostics; numerical/sampler tests | Actual model/token/numerical observations; no upstream parity claim |
 | T08 | Selected E2 → separate CADS bank → pinned DINO extraction/mining for A2/A3; A1 needs bank hashes only; A4 reuses A3 with pre-normalization Mixup | Actual reference/feature artifacts, DINO access and device compatibility |
-| T09 | Nine shared-trainer runs → selected strength → whole-triplet reuse or fresh-triplet decision → 18 official descriptors; binding/tuning tests | Actual complete runs and selected-pool evidence before official use |
+| T09 | Three seed-2027 full shared-trainer runs → verified selection → selected pool → 18 independent official descriptors; full checkpoint/fairness and tuning-isolation rejection tests | Actual complete candidates and separate official runs; 21-execution accounting |
 | T10 | Frozen descriptors/file inputs and output-lock contracts → immutable arrays → resource/readiness validation, submission ledger and signal-forwarding supervisor; mocked scheduler and individual shell checks | Actual scheduler flags, signals, requeue, atomic storage semantics and JobIDs |
 | T11 | Eligible frozen official checkpoint → real-split inference/raw exports → coverage/recomputation → 18-run reports; evaluation/reporting integration tests | Actual predictions/results; scientific benchmark completion is not inferred from fixtures |
 
@@ -313,7 +313,7 @@ Bootstrap probe submission does not depend on the measurements it will produce. 
 **Interfaces:** Consumes artifact/config helpers; produces common data lock, `classifier_geometry`/`normalize_classifier` và native pad/crop functions.
 
 - [ ] Thêm fixtures cho `n=1,2,3,9,10,15`, exact-file/pixel duplicate components, cross-label conflict và infeasible quota; assert `15 -> 11/2/2`, no cross-split hash intersection, conflict/infeasible phải raise.
-- [ ] Thêm image assertions: classifier tensor `[3,384,896]`, letterbox rounding/center offsets đúng Common; native `1536×662 ->1536×664 ->1536×662`, `1030×703 ->1032×704 ->1030×703`, pixel hash gồm dimensions/RGB8 header.
+- [ ] Thêm image assertions: classifier tensor `[3,384,896]`, letterbox rounding/center offsets đúng Common; native `1536 × 662 ->1536 × 664 ->1536 × 662`, `1030 × 703 ->1032 × 704 ->1030 × 703`, pixel hash gồm dimensions/RGB8 header.
 - [ ] Chạy `pytest tests/test_data_images.py -q` để có failure trước implementation; implement inventory/decoded hash/split/group/support serialization đúng specs, không old cleaning/split reuse.
 - [ ] Chạy lại expected PASS; trên UIT chỉ publish real data lock sau actual 49.997/124 counts, readability và exact-duplicate feasibility audit.
 - [ ] Review/commit, ghi new split schema/version và common data dependencies.
@@ -337,6 +337,7 @@ Bootstrap probe submission does not depend on the measurements it will produce. 
 **Interfaces:** Consumes data/config locks và role descriptors; produces deployment reports và verified runtime/model snapshots, không official checkpoints. Inspection/snapshot staging có thể thực hiện sớm; final GPU probes gọi **chính modules Tasks 5–8**, không copy implementation. Probe execution/lock closure được hoàn tất sau khi các providers có sẵn, trước P4 tuning/main runs.
 
 - [ ] Thêm assertions invalid profile/QoS/GRES mapping bị reject, unknown CPU/RAM/root/walltime không trở thành silent defaults; classifier research settings không đổi khi profile chuyển mig3→mig7.
+- [ ] Test complete role workloads and rejection of source/model/input/config/package/GPU/CUDA/allocation/profile drift, missing dependencies, invalid memory/throughput, partial batches and wrong native/country metadata. Reviewed runtime/profile plus measured receipt are required, not conformance booleans alone.
 - [ ] Run relevant tests để có failure rồi implement read-only inspection/probe orchestration; model downloads/cache access theo immutable revisions, không secrets trong logs.
 - [ ] Deployment only, after T01–T11 local integration: trên UIT inspect existing env và site/storage inputs; sau khi Tasks 5–8 cung cấp real workload paths, thực hiện GPU checks mục 3 bằng Slurm allocations. Actual memory/throughput, paths/quota và max walltime phải được ghi thành evidence, không giả định.
 - [ ] Implementation: support immutable SD1.5/DINOv3 snapshot/processor verification and all-prompt audits using fixtures; deployment: materialize and verify actual snapshots/processor and audit actual tokenizer; overflow/access failure block đúng stage, không tự sửa prompts hoặc dùng fallback model.
@@ -358,12 +359,13 @@ Bootstrap probe submission does not depend on the measurements it will produce. 
 
 **Files:** `src/geobench/{classifier,training}.py`, `tests/test_training_resume.py`.
 
-**Interfaces:** Consumes loaders/images, metrics, run descriptors/locks; produces three shared initial states và per-run common checkpoint/history locks; `train_run` không chọn config theo condition.
+**Interfaces:** Consumes loaders/images, metrics, run descriptors/locks; produces four pristine initial states (official 42/123/2026 and independent tuning 2027) và per-run common checkpoint/history locks; `train_run` không chọn config theo condition.
 
 - [ ] Thêm assertions cùng seed load cùng initial state cho mọi condition; last batch được giữ; committed anchor coverage và steps đúng pool size/common scheduler, validation RNG không làm lệch train sampler.
 - [ ] Thêm uninterrupted-vs-resumed fixture: model/optimizer/scheduler/RNG/history sau resume khớp uninterrupted trong deterministic fixture; interrupted epoch replay, incompatible identity bị reject, exact validation-score tie chọn earliest epoch.
 - [ ] Chạy `pytest tests/test_training_resume.py -q` để có failures; implement full common config, validation calls shared metrics và atomic last/best state đủ recover auxiliary outputs.
 - [ ] Implementation: run local tests expected PASS. Deployment only: smoke short fixture trên GPU chỉ trong Slurm, không thay official epochs để gọi đó là official run. Exit success chỉ sau full declared schedule/lock.
+- [ ] Verify initialization orchestration creates four states (official 42/123/2026 plus independent tuning 2027), rejects probe drift and never uses trained tuning weights for official initialization. Runtime/init locks precede E0/tuning; full checkpoint lineage and RNG restore validity are checked before selection.
 - [ ] Review/commit; runtime/initialization locks phải có trước official E0 hoặc tuning jobs.
 
 ### Task 7 — CADS/CCFG/Geo sampling realization
@@ -390,16 +392,16 @@ Bootstrap probe submission does not depend on the measurements it will produce. 
 - [ ] Run `pytest tests/test_mining_mixup.py -q` để thấy failures; implement frozen pinned DINOv3/official processor FP32 batch32, `.npy`/row mappings/caches và independent mixing RNG/checkpoint state; run lại expected PASS.
 - [ ] Implementation: review, commit and locally test fixture artifacts. Deployment: actual feature/model/token verification V01/V02 and JSONL/array artifacts V04 need server evidence; fixtures do not replace a real reference-bank lock.
 
-### Task 9 — Strength search, official binding và frozen method pools
+### Task 9 — Three-run strength search, independent official training và frozen pools
 
 **Files:** `src/geobench/cli.py`, `config.py`, `artifacts.py`, relevant tests trong `tests/test_config_artifacts.py` và `tests/test_evaluation_reporting.py`.
 
-**Interfaces:** Consumes candidate run/selection/pool locks; produces `selection_lock.json`, E1E2 official bindings và A4→A3 pool reference; không mutate candidate checkpoints.
+**Interfaces:** Consumes candidate/protocol/checkpoint/pool locks; produces verified selection and independent official descriptors, plus A4→A3 canonical pool reference. No tuning checkpoint promotion.
 
-- [ ] Thêm tests missing một trong nine runs chặn selection; mean của đủ ba seed Tail F1 quyết định winner, exact tie chọn smaller strength; overall best checkpoint vẫn authoritative.
-- [ ] Thêm assertions promotion verify all three selected executions/manifest/config/init/history hashes; mismatch block/fresh-three-seed path; alias binding không rewrite source identity hoặc tạo dependency cycle.
-- [ ] Chạy tests để có failures; implement selection/binding/frozen job descriptors, official matrix và source-run provenance, A4 reuse canonical A3 manifest.
-- [ ] Run relevant tests expected PASS; counts 18 official identities, verified path 24 executions/fresh path 27, Base/A4 aliases không nhân đôi counts.
+- [ ] Thêm tests missing một trong three seed-2027 candidates chặn selection; raw Tail F1 tại overall-best checkpoint quyết định strength, exact tie smaller strength. All three candidates use full 20-epochs/shared trainer/init 2027 and remain validation-only.
+- [ ] Reject forged/re-signed full config/model/init/protocol/dependency, optimizer/RNG/model state, epoch traversal/scheduler, best/last/history and fairness evidence. Verify selection protocol_version 2/tuning_seed 2027/scores/three runs; all downstream consumers reject legacy or inconsistent selection.
+- [ ] Chạy tests để có failures; implement strict three-run selection, selected-pool freeze và independent official descriptors. Test all official conditions seeds 42/123/2026; reject tuning official binding/test/checkpoint reuse. A4 still references canonical A3 pool.
+- [ ] Run relevant tests expected PASS; exactly3 tuning + 18 independent official = 21 executions, exclude retries and Base/A4 aliases. Recompute final cross-variant duplicate diagnostics across all official pools.
 - [ ] Review/commit; nguồn generation/strength/pool nào đổi phải version mới, không refresh lock cho hợp output.
 
 ### Task 10 — Slurm templates, stage submission và recovery
@@ -411,6 +413,7 @@ Bootstrap probe submission does not depend on the measurements it will produce. 
 - [ ] Thêm assertions index→run mapping ổn định, profile/QoS/GRES đúng table, unknown walltime/CPU/RAM reject, incomplete/resumable stage không release success; duplicate submission không được hai writers.
 - [ ] Implement thin templates/wrapper theo mục 4; planned shell check `bash -n scripts/slurm/cpu.sbatch scripts/slurm/gpu.sbatch scripts/slurm/submit.sh` expected zero errors, không run GPU ở login.
 - [ ] Implementation: run `pytest tests/test_slurm_contract.py -q` expected PASS. Deployment only: kiểm tra scheduler parser/site flags trên UIT bằng harmless validation/smoke job, không official training.
+- [ ] Locally execute both CPU/GPU wrappers under USR1 and TERM with mocked srun; assert safe forwarding, child shutdown/exit preservation, no epoch 0 checkpoint and slot-boundary generation drain. Reject impossible walltime/grace windows, duplicate/pending submissions, unauthorized/active/requeued replacements and stale dependency JobIDs.
 - [ ] Verify signal forwarding/timeout/requeue với fixture job trên compute node: persistent checkpoint được giữ, restart cùng descriptor, downstream không consume incomplete lock; re-submit dependencies dùng current job IDs.
 - [ ] Review/commit; submit đúng maximum effective walltime và role profiles đã khóa, không đổi common settings để vượt queue constraints.
 
@@ -418,9 +421,9 @@ Bootstrap probe submission does not depend on the measurements it will produce. 
 
 **Files:** `src/geobench/{evaluation,reporting}.py`, `tests/test_evaluation_reporting.py`.
 
-**Interfaces:** Consumes shared metrics và selected official checkpoint/bindings; produces evaluation/report locks theo Evaluation Spec, không train hoặc chọn lại checkpoints.
+**Interfaces:** Consumes shared metrics và selected independent official checkpoints; produces evaluation/report locks theo Evaluation Spec, không train hoặc chọn lại checkpoints.
 
-- [ ] Thêm assertions missing/duplicate prediction IDs, wrong labels/row mapping/non-finite logits bị reject; raw matrix đủ124×124/supports và `.npy` logits khớp CSV Top-1/Top-5.
+- [ ] Thêm assertions missing/duplicate prediction IDs, wrong labels/row mapping/non-finite logits bị reject; raw matrix đủ124 × 124/supports và `.npy` logits khớp CSV Top-1/Top-5.
 - [ ] Thêm tests report aliases Base=E1E2/A4 shared evidence, percentages `.2f` nhưng raw full precision, N/A khác incomplete; no unselected tuning test rows hoặc two-seed aggregate.
 - [ ] Run `pytest tests/test_evaluation_reporting.py -q` để có failures; implement inference/export/coverage/metric locks và main/ablation/per-class/CM/report outputs đúng schemas.
 - [ ] Run lại expected PASS; `pytest tests -q` là regression gate sau integrated change, không chạy lặp vô cớ khi không có thay đổi/failure mới.
@@ -444,12 +447,12 @@ Tasks can be interleaved when their code interfaces are available. Actual model 
 - **Classifier:** commit last checkpoint cuối mỗi completed epoch, chứa model/optimizer/scheduler/progress/best state/history/Python/NumPy/CPU-CUDA/DataLoader và Mixup RNG. Mid-epoch timeout khôi phục last committed epoch, không partial replay từ model weights đơn lẻ.
 - **Generation:** ledger giữ slot/attempt/source/noise identities, first-valid decision và failed/infrastructure retries; files tạm không tính quota. Slot đã accepted/hash-valid không generate lại; retry không reset five-attempt cap.
 - **Mining:** bank/features/centroids/confusers immutable sau freeze; resume extraction từ verified rows/shards hoặc rebuild cùng identity trước publication, không publish matrix thiếu row mapping.
-- **Evaluation/report:** coverage-complete logits/predictions/metrics mới được lock; report recompute từ frozen outputs. Giữ candidate namespace bất biến, official binding là downstream sidecar.
+- **Evaluation/report:** coverage-complete logits/predictions/metrics mới được lock; report recompute từ frozen outputs. Giữ candidate namespace bất biến và validation-only, independent official checkpoint lineage nằm trong official namespace.
 - **Atomicity/ownership:** một writer/pool/run; outputs ghi trong staging cùng filesystem, flush/atomic replace rồi publish lock. Claims lưu Slurm/job identity và được kiểm tra trước recovery, không tự phá claim chỉ vì local PID không tồn tại.
-- **Persistence:** checkpoints, JSONL diagnostics, NumPy arrays, candidate histories, logs, selection/bindings và source/env/config snapshots nằm dưới new persistent artifact root; không phụ thuộc session SSH hoặc `/tmp` trên node.
-- **Storage:** shared real/E1 pools và A3→A4/official bindings dùng references, không duplicate files để đổi tên condition. Không xóa unselected tuning evidence hoặc rejected ledgers để làm mất provenance. Mọi archival/cleanup riêng phải được yêu cầu rõ, không là side effect của plan.
+- **Persistence:** checkpoints, JSONL diagnostics, NumPy arrays, candidate histories, logs, selection/official descriptors và source/env/config snapshots nằm dưới new persistent artifact root; không phụ thuộc session SSH hoặc `/tmp` trên node.
+- **Storage:** shared real/E1 pools và A3→A4 pool identity dùng references, không duplicate files để đổi tên condition. Không xóa unselected tuning evidence hoặc rejected ledgers để làm mất provenance. Mọi archival/cleanup riêng phải được yêu cầu rõ, không là side effect của plan.
 - **Completion:** Slurm JobID/exit code giúp vận hành nhưng không thay hash/dependency/coverage verification. Hash mismatch/data conflict/numerical failure phải block đúng stage; không sửa manifest/seed/model cho score tốt hơn.
 
 ## 9. Completion and handoff
 
-Implementation completion requires production implementations for T01–T11, the required local unit/integration tests and a pushed source commit. Deployment verification separately requires actual UIT environment, resources, data, model, processor, recovery and shared-code runtime evidence; document external blockers instead of treating mocks as deployment evidence. Scientific execution completion requires separately authorized official runs, all 18 official evaluations, nine search records and verified reports. Maintain the stage-specific scientific gates and preserve all confirmed research settings.
+Implementation completion for this revision requires the production changes, new review follow-ups, required local tests and final-source full regression. Deployment verification separately requires actual UIT environment/resources/data/models/processor/recovery/shared-code evidence. Scientific completion requires separately approved 3 validation-only tuning executions,18 independent official evaluations and verified final reports, including all-pool duplicate diagnostics. Preserve all other confirmed research settings; missing deployment evidence never becomes a fabricated pass.

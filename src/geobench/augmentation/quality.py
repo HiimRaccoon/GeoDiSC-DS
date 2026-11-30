@@ -9,6 +9,18 @@ class TechnicalRejection(ValueError):
     """A candidate has a numerical or technical failure eligible for retry."""
 
 
+def finite_diagnostics(value):
+    """Keep available evidence while representing invalid numeric fields as null."""
+    import math
+    import torch
+    if isinstance(value, torch.Tensor):
+        value=value.detach().cpu().tolist()
+    if isinstance(value, dict):return {key:finite_diagnostics(item) for key,item in value.items()}
+    if isinstance(value, (list,tuple)):return [finite_diagnostics(item) for item in value]
+    if isinstance(value, float) and not math.isfinite(value):return None
+    return value
+
+
 def validate_candidate_tensor(candidate, expected_size):
     import torch
     if not isinstance(candidate, torch.Tensor) or tuple(candidate.shape) != (3, expected_size[1], expected_size[0]):

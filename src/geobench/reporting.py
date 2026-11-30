@@ -26,8 +26,30 @@ def generation_exposure(root,pool_lock):
     return sorted(result,key=lambda row:row['lock'])
 
 
+def cross_variant_duplicates(root,pool_paths):
+    """Informational final audit also covers pools published concurrently."""
+    root=Path(root);indexes={'sha256':{},'decoded_pixel_sha256':{}};matches={}
+    for pool in sorted(set(pool_paths)):
+        path=root/pool;lock=verify_lock(path,boundary=root)
+        if 'manifest.csv' not in lock['files']:continue
+        with path.with_name('manifest.csv').open(newline='',encoding='utf-8') as stream:rows=list(csv.DictReader(stream))
+        for row in rows:
+            if row.get('sample_type')!='final_synthetic':continue
+            item={'pool':pool,'image_id':row['image_id'],'class_id':int(row['class_id'])}
+            for field,index in indexes.items():
+                digest=row.get(field)
+                if not digest:raise ValueError('missing final-synthetic duplicate audit hash')
+                for previous in index.get(digest,[]):
+                    if previous['pool']==pool:continue
+                    key=(previous['pool'],previous['image_id'],pool,row['image_id'])
+                    match=matches.setdefault(key,{'left':previous,'right':item,'file_match':False,'pixel_match':False})
+                    match['file_match' if field=='sha256' else 'pixel_match']=True
+                index.setdefault(digest,[]).append(item)
+    return [matches[key] for key in sorted(matches)]
+
+
 def report(root,*,owner_token):
-    root=Path(root).resolve();deps={};per_seed=[];values={};support={};class_values={};provenance=[];e1e2_modes=[];strengths=set()
+    root=Path(root).resolve();deps={};per_seed=[];values={};support={};class_values={};provenance=[];strengths=set();pool_paths=set()
     for condition in CONDITIONS:
         for seed in SEEDS:
             run_id=f'{condition}/{seed}'
@@ -35,7 +57,7 @@ def report(root,*,owner_token):
             if 'strength' in descriptor['dependencies']:
                 selected=root/descriptor['dependencies']['strength']['path'];verify_lock(selected,boundary=root)
                 strengths.add(json.loads(selected.with_name('selected_strength.json').read_text())['selected_strength'])
-            if condition=='E1E2':e1e2_modes.append(source!=authority)
+            if source!=authority:raise ValueError('official results must use independently trained official checkpoints')
             target=root/f'runs/{condition}/seed_{seed}';path=target/'evaluation_lock.json'
             lock=verify_lock(path,boundary=root);deps[path.relative_to(root).as_posix()]=sha256_file(path)
             if lock['dependencies'].get(authority.relative_to(root).as_posix())!=sha256_file(authority):
@@ -84,6 +106,7 @@ def report(root,*,owner_token):
             if (source.parent/'run_metadata.json').exists():
                 provenance[-1]['training_history']=json.loads((source.parent/'run_metadata.json').read_text()).get('execution_history',[])
             pool_path=root/descriptor['dependencies']['pool']['path'];pool_lock=verify_lock(pool_path,boundary=root)
+            pool_paths.add(pool_path.relative_to(root).as_posix())
             if 'pool.json' in pool_lock['files']:
                 provenance[-1]['pool_summary']=json.loads((pool_path.parent/'pool.json').read_text())
             history_path=source.parent/'history.json'
@@ -115,20 +138,18 @@ def report(root,*,owner_token):
         return csv_bytes(rows,list(rows[0]))
     main=comparison([(c,c) for c in ('E0','E1E2','E3-A4')])
     ablation=comparison([('Base','E1E2'),*[(f'A{i}',f'E3-A{i}') for i in range(1,5)]])
-    if len(set(e1e2_modes))!=1:raise ValueError('mixed E1E2 triplet execution modes')
-    reused=all(e1e2_modes)
     if len(strengths)>1:raise ValueError('official conditions disagree on selected strength')
     text=['# GeoDiSC-DS benchmark report','',
           'RQ1 compares E0 with E1E2. RQ2 compares E1E2 with E3-A4. Overall Macro F1 is the primary metric.',
           'Results retain three seeds and sample standard deviations. Unsupported classes have N/A scores.',
-          f'Official identities: 18. Unique classifier executions: {24 if reused else 27}, excluding retries.',
+          'Official identities: 18. Unique classifier executions: 21 = 3 seed-2027 tuning runs + 18 official runs, excluding retries.',
           'Validation and test use fixed real manifests. Singleton classes remain in the classifier output space.',
           'Main and ablation tables share E1E2/Base and A4 artifacts; no extra test executions are introduced.','',
           '| Condition | Test Macro F1 (%) |','|---|---|']
     for item in aggregate:
         if item['split']=='test' and item['scope']=='overall' and item['metric']=='macro_f1':
             text.append(f'| {item["condition"]} | {format_aggregate(item)} |')
-    text += ['',f'E1E2 execution mode: {"reused selected triplet" if reused else "fresh three-seed triplet"}.',
+    text += ['','Tuning checkpoints are validation-only and never tested or promoted. All six official conditions train independently with seeds 42, 123 and 2026.',
              f'Shared selected strength: {next(iter(strengths)) if strengths else "not supplied by this artifact fixture"}.']
     def markdown_comparison(title,data):
         rows=list(csv.DictReader(io.StringIO(data.decode())))
@@ -166,7 +187,10 @@ def report(root,*,owner_token):
     if inspections:
         for item in inspections:text.append(f'- [{item["path"]}](../{item["path"]}): '+json.dumps(item['verification'],sort_keys=True))
     else:text.append('No locked deployment verification report was supplied. Pending V gates are not inferred from classifier scores or local fixture success.')
-    contents={'evaluation_support.json':encoded(support),'per_seed_metrics.csv':csv_bytes(per_seed,list(per_seed[0])),
+    duplicates=cross_variant_duplicates(root,pool_paths)
+    text+=['',f'Cross-variant final-image exact duplicate pairs: {len(duplicates)}. These are logged without rejection in cross_variant_duplicates.json; shared real/E1 rows and the A3/A4 pool alias are excluded.']
+    contents={'cross_variant_duplicates.json':encoded(duplicates),
+        'evaluation_support.json':encoded(support),'per_seed_metrics.csv':csv_bytes(per_seed,list(per_seed[0])),
         'aggregate_metrics.json':encoded({'results':aggregate,'provenance':provenance,'verification_history':inspections}),
         'main_comparison.csv':main,'ablation_comparison.csv':ablation,
         'per_class_comparison.csv':csv_bytes(per_class,list(per_class[0])), 'final_report.md':('\n'.join(text)+'\n').encode()}

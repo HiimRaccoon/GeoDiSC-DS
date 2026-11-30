@@ -7,6 +7,25 @@ from .bindings import encoded
 from .preflight import verify_model_snapshot,inspect_environment
 
 
+def capture_allocation():
+    """Observe the allocated job resources through Slurm, not launch-time claims."""
+    import os,re,subprocess
+    from .preflight import PAIRS
+    job=os.environ.get('SLURM_JOB_ID','')
+    if not re.fullmatch(r'[0-9]+',job):raise ValueError('Slurm allocation JobID required')
+    output=subprocess.run(['scontrol','show','job','--oneliner',job],capture_output=True,text=True,check=True).stdout
+    fields=dict(re.findall(r'(\w+)=(\S+)',output))
+    tres=dict(item.split('=',1) for item in fields.get('AllocTRES','').split(',') if '=' in item)
+    gres=PAIRS.get(fields.get('QOS'))
+    if (fields.get('JobId')!=job or not gres or tres.get('gres/gpu')!='1'
+            or tres.get('gres/'+gres.rsplit(':',1)[0])!='1'):
+        raise ValueError('Slurm allocation GPU profile mismatch')
+    try:
+        return {'job_id':job,'account':fields['Account'],'partition':fields['Partition'],'qos':fields['QOS'],
+                'cpu_count':int(fields['NumCPUs']),'memory':tres['mem'],'walltime':fields['TimeLimit'],'gres':gres}
+    except (KeyError,ValueError) as exc:raise ValueError('Slurm allocation resources incomplete') from exc
+
+
 def capture_runtime(*,include_device=True):
     import subprocess,torch
     package_root=Path(__file__).parent
@@ -87,6 +106,8 @@ def freeze_runtime(root,*,owner_token):
     if not torch.cuda.is_available():raise ValueError('freeze actual runtime on the verified CUDA environment')
     from .config import verified_configuration
     config=verified_configuration();package_root=Path(__file__).parent
+    if observed.get('execution_runtime')!=capture_runtime() or observed.get('configuration_sha256')!=config['sha256']:
+        raise ValueError('classifier probe runtime or configuration drift')
     environment=inspect_environment(['torch','torchvision','numpy','Pillow','diffusers','transformers'])
     if any(environment['packages'][key]['version'] is None for key in ('torch','torchvision','numpy','Pillow')):
         raise ValueError('classifier environment unresolved')

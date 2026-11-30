@@ -1,7 +1,7 @@
 ﻿"""Numerical CADS and CCFG primitives in the confirmed Geo convention."""
 import math
 import torch
-from .quality import TechnicalRejection
+from .quality import TechnicalRejection, finite_diagnostics
 
 
 def active_time(index, count):
@@ -52,7 +52,9 @@ def combine_predictions(baseline, positive, negative, *, gamma):
     d_pos = (baseline-cads).square().sum(dim=(1,2,3))
     d_neg = (baseline-negative).square().sum(dim=(1,2,3))
     if not torch.isfinite(d_pos).all() or not torch.isfinite(d_neg).all():
-        raise TechnicalRejection('nonfinite_guidance_distance')
+        error=TechnicalRejection('nonfinite_guidance_distance')
+        error.combination_statistics=finite_diagnostics({'d_pos':d_pos,'d_neg':d_neg})
+        raise error
     tau = .8 * math.sqrt(gamma)
     w_pos = 4 * torch.sigmoid(tau*d_pos)
     w_neg = -4 * torch.sigmoid(-tau*d_neg)
@@ -60,7 +62,9 @@ def combine_predictions(baseline, positive, negative, *, gamma):
     ccfg = baseline + w_pos.view(shape)*(positive-baseline) + w_neg.view(shape)*(negative-baseline)
     output = .8*cads+.2*ccfg
     if not torch.isfinite(output).all():
-        raise TechnicalRejection('nonfinite_guidance_output')
+        error=TechnicalRejection('nonfinite_guidance_output')
+        error.combination_statistics=finite_diagnostics({'d_pos':d_pos,'d_neg':d_neg,'w_pos':w_pos,'w_neg':w_neg})
+        raise error
     return output, {'d_pos':d_pos,'d_neg':d_neg,'w_pos':w_pos,'w_neg':w_neg,'gamma':gamma,'temperature':tau}
 
 
@@ -68,6 +72,15 @@ def _condition_seed(role, class_id, slot, attempt, step, branch):
     import hashlib
     key = f'geo-e3-cads-v1|314159|{role}|{class_id}|{slot}|{attempt}|{step}|{branch}'
     return int.from_bytes(hashlib.sha256(key.encode('utf-8')).digest()[:4], 'big')
+
+
+def _step_diagnostics(index, count, variant):
+    time=active_time(index,count)
+    return {'t_norm':time,'gamma':gamma_schedule(time),'positive_noise_seed':None,'confuser_noise_seed':None,
+            'd_pos':None,'d_neg':None,'w_pos':None,'w_neg':None,'temperature':None,'alpha':None,
+            'positive_statistics':None,'confuser_statistics':None,
+            'baseline_type':'artifact_negative' if variant=='A3' else 'empty',
+            'baseline_norm':None,'positive_prediction_norm':None,'confuser_prediction_norm':None}
 
 
 def predict_step(context):
@@ -86,44 +99,45 @@ def predict_step(context):
             raise ValueError('invalid guidance job identity')
     if context['attempt'] >= 5:
         raise ValueError('attempt outside confirmed cap')
-    time = active_time(context['index'], context['count'])
-    gamma = gamma_schedule(time)
+    diagnostics=_step_diagnostics(context['index'],context['count'],variant)
+    gamma=diagnostics['gamma']
     device = context['positive'].device
     def condition(embedding, branch):
         seed = _condition_seed(role,context['class_id'],context['slot'],context['attempt'],context['index'],branch)
+        diagnostics[branch+'_noise_seed']=seed
+        stats={'original_mean':float(embedding.float().mean()),'original_std':float(embedding.float().std(correction=0)),
+               'corrupted_mean':None,'corrupted_std':None}
+        diagnostics[branch+'_statistics']=stats
         generator = torch.Generator(device=device).manual_seed(seed)
         noise = torch.randn(embedding.shape, generator=generator, device=device, dtype=torch.float32)
         corrupted=corrupt_condition(embedding,noise,gamma)
-        stats={'original_mean':float(embedding.float().mean()),'original_std':float(embedding.float().std(correction=0)),
-               'corrupted_mean':float(corrupted.mean()),'corrupted_std':float(corrupted.std(correction=0))}
-        return corrupted, seed, stats
-    positive, positive_seed,positive_stats = condition(context['positive'],'positive')
-    baseline = context['unet'](context['latent'],context['timestep'],encoder_hidden_states=context['baseline']).sample
-    raw_positive = context['unet'](context['latent'],context['timestep'],encoder_hidden_states=positive).sample
-    baseline_norm=torch.linalg.vector_norm(baseline.float());positive_norm=torch.linalg.vector_norm(raw_positive.float())
-    if not torch.isfinite(baseline_norm) or not torch.isfinite(positive_norm):raise TechnicalRejection('nonfinite_guidance_norm')
-    diagnostics = {'t_norm':time,'gamma':gamma,'positive_noise_seed':positive_seed,'confuser_noise_seed':None,
-                   'd_pos':None,'d_neg':None,'w_pos':None,'w_neg':None,'temperature':None,'alpha':None,
-                   'positive_statistics':positive_stats,'confuser_statistics':None,
-                   'baseline_type':'artifact_negative' if variant=='A3' else 'empty',
-                   'baseline_norm':float(baseline_norm),
-                   'positive_prediction_norm':float(positive_norm),
-                   'confuser_prediction_norm':None}
-    if variant == 'A1':
-        result = baseline.float() + 2*(raw_positive.float()-baseline.float())
-    else:
-        if context['confuser'] is None:
-            raise ValueError('confuser embedding required')
-        confuser, confuser_seed,confuser_stats = condition(context['confuser'],'confuser')
-        raw_negative = context['unet'](context['latent'],context['timestep'],encoder_hidden_states=confuser).sample
-        negative_norm=torch.linalg.vector_norm(raw_negative.float())
-        if not torch.isfinite(negative_norm):raise TechnicalRejection('nonfinite_guidance_norm')
-        result, stats = combine_predictions(baseline,raw_positive,raw_negative,gamma=gamma)
-        diagnostics.update({key: value.detach().cpu().tolist() if isinstance(value,torch.Tensor) else value for key,value in stats.items()})
-        diagnostics['confuser_noise_seed'] = confuser_seed
-        diagnostics['confuser_statistics']=confuser_stats
-        diagnostics['confuser_prediction_norm']=float(negative_norm)
-        diagnostics['alpha']=.8
-    if not torch.isfinite(result).all():
-        raise TechnicalRejection('nonfinite_guidance_result')
-    return result, diagnostics
+        stats.update(corrupted_mean=float(corrupted.mean()),corrupted_std=float(corrupted.std(correction=0)))
+        return corrupted
+    try:
+        positive = condition(context['positive'],'positive')
+        baseline = context['unet'](context['latent'],context['timestep'],encoder_hidden_states=context['baseline']).sample
+        diagnostics['baseline_norm']=float(torch.linalg.vector_norm(baseline.float()))
+        raw_positive = context['unet'](context['latent'],context['timestep'],encoder_hidden_states=positive).sample
+        diagnostics['positive_prediction_norm']=float(torch.linalg.vector_norm(raw_positive.float()))
+        if not all(math.isfinite(diagnostics[key]) for key in ('baseline_norm','positive_prediction_norm')):
+            raise TechnicalRejection('nonfinite_guidance_norm')
+        if variant == 'A1':
+            result = baseline.float() + 2*(raw_positive.float()-baseline.float())
+        else:
+            if context['confuser'] is None:
+                raise ValueError('confuser embedding required')
+            confuser = condition(context['confuser'],'confuser')
+            raw_negative = context['unet'](context['latent'],context['timestep'],encoder_hidden_states=confuser).sample
+            diagnostics['confuser_prediction_norm']=float(torch.linalg.vector_norm(raw_negative.float()))
+            if not math.isfinite(diagnostics['confuser_prediction_norm']):raise TechnicalRejection('nonfinite_guidance_norm')
+            diagnostics.update(temperature=.8*math.sqrt(gamma),alpha=.8)
+            result, stats = combine_predictions(baseline,raw_positive,raw_negative,gamma=gamma)
+            diagnostics.update(finite_diagnostics(stats))
+            diagnostics['alpha']=.8
+        if not torch.isfinite(result).all():
+            raise TechnicalRejection('nonfinite_guidance_result')
+        return result, diagnostics
+    except BaseException as exc:
+        diagnostics.update(getattr(exc,'combination_statistics',{}))
+        exc.diagnostic=finite_diagnostics(diagnostics)
+        raise

@@ -1,6 +1,6 @@
 # GeoLocation Benchmark Specification
 
-> **Workflow (2026-11-28):** Implementation completion means the production implementation exists and required local unit/integration tests pass, including fixture or mock tests where needed. Deployment verification means actual UIT environment, data, models, resources, recovery and shared-code runtime checks have passed with evidence. Scientific execution completion means the required official runs, evaluations and report locks exist and verify. Pending deployment evidence never blocks writing or locally testing independent implementation; it continues to gate the corresponding real artifact publication, jobs and scientific stages. Full scientific execution requires separate user approval. Confirmed research requirements and acceptance rules are unchanged.
+> **Workflow (2026-11-28):** Implementation completion means the production implementation exists and required local unit/integration tests pass, including fixture or mock tests where needed. Deployment verification means actual UIT environment, data, models, resources, recovery and shared-code runtime checks have passed with evidence. Scientific execution completion means the required official runs, evaluations and report locks exist and verify. Pending deployment evidence never blocks writing or locally testing independent implementation; it continues to gate the corresponding real artifact publication, jobs and scientific stages. Full scientific execution requires separate user approval. The user-confirmed 2026-11-30 protocol revision below governs tuning; all other confirmed research requirements remain unchanged.
 
 ## E0 vs E1+E2 vs E3 – Our Method: Geo-DiSC-DS
 
@@ -9,7 +9,8 @@
 **Primary task:** 124-class country classification from street-level images\
 **Primary metric:** Macro F1\
 **Downstream classifier:** EfficientNet-B0\
-**Last updated:** 2026-11-26
+**Specification revision:** 1.4 (tuning protocol revision 2026-11-30)\
+**Last updated:** 2026-11-30
 
 ---
 
@@ -297,7 +298,7 @@ transform không lặp.
 |---|---|
 | Brightness | `Uniform(0.90, 1.10)` |
 | Contrast | `Uniform(0.90, 1.10)` |
-| Gaussian blur | `sigma ~ Uniform(0.10, 0.60)`, kernel `5×5` |
+| Gaussian blur | `sigma ~ Uniform(0.10, 0.60)`, kernel `5 × 5` |
 | Gaussian noise | `sigma ~ Uniform(1,3)/255` |
 | Rotation | `Uniform(-3°, +3°)` |
 | Rotation interpolation | Bilinear |
@@ -383,31 +384,31 @@ starting point của E3 ablation
 GeoLocation giữ native resolution của cleaned images.
 
 ```text
-1536×662 cleaned image
+1536 × 662 cleaned image
         ↓
 reflection-pad tối thiểu để /8
         ↓
-1536×664
+1536 × 664
         ↓
 SD1.5 image-conditioned diffusion
         ↓
 crop padding
         ↓
-1536×662 synthetic
+1536 × 662 synthetic
 ```
 
 Với loại ảnh còn lại:
 
 ```text
-1030×703
+1030 × 703
    ↓
-1032×704
+1032 × 704
    ↓
 SD1.5
    ↓
 crop
    ↓
-1030×703
+1030 × 703
 ```
 
 Tóm tắt:
@@ -430,7 +431,7 @@ crop exact padding
 synthetic image cùng size gốc
 ```
 
-`896×384` chỉ dùng ở classifier preprocessing; diffusion vẫn dùng native cleaned resolution và crop padding như trên.
+`896 × 384` chỉ dùng ở classifier preprocessing; diffusion vẫn dùng native cleaned resolution và crop padding như trên.
 
 ### 2.4. Strength – hyperparameter duy nhất được tune ở E2
 
@@ -473,6 +474,12 @@ E3-A2
 E3-A3
 E3-A4
 ```
+
+**Protocol revision 2026-11-30:** Mỗi strength `{0.25,0.35,0.50}` train một full 20-epoch classifier bằng shared trainer, cùng pristine initialization của independent tuning seed **2027**: đúng **3 candidate executions**. Mỗi run chọn best checkpoint bằng overall Validation Macro F1, exact tie lấy earliest epoch; score strength là Validation Tail Macro F1 chưa làm tròn tại chính checkpoint đó. Chọn raw score lớn nhất; exact strength-score tie chọn strength nhỏ hơn. Xác minh đầy đủ config/model/runtime/source/init/protocol, checkpoint/optimizer/RNG, traversal/steps, best/last/history và fairness trước khi selection nhận evidence.
+
+Freeze `tuning/E2/selection/selected_strength.json` và `selection_lock.json` trước mọi official augmented run. Protocol schema 2 có seeds `[2027]` và ba candidates; selected-strength JSON lưu `protocol_version: 2`, `tuning_seed: 2027`, raw scores per strength và ba run references. Tuning checkpoints luôn validation-only, không bao giờ test hoặc trở thành official checkpoint.
+
+Cả sáu official conditions E0/E1E2/A1/A2/A3/A4 train độc lập với seeds `[42,123,2026]`, full common schedule và pristine initialization cùng seed. `initialize` tạo bốn states (ba official và riêng tuning 2027). Tổng **3 tuning + 18 official = 21 classifier executions**, không tính retries. Shared real/E1/selected-E2 pool reuse, A3/A4 pool reuse và official E1E2-as-Base report alias giữ nguyên; không có tuning checkpoint promotion hoặc reuse.
 
 Sau khi strength được chọn ở E2, **không tune lại strength trong E3**.
 

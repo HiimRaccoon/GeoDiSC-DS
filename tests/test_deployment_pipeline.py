@@ -4,6 +4,29 @@ from geobench.artifacts import sha256_file,verify_lock
 from geobench.deployment import stage_model,prepare_probe
 
 
+def test_allocation_observes_slurm_resources_instead_of_environment_claims(monkeypatch):
+    from geobench.deployment import capture_allocation
+    monkeypatch.setenv('SLURM_JOB_ID','123');monkeypatch.setenv('SLURM_CPUS_PER_TASK','999')
+    monkeypatch.setattr('subprocess.run',lambda argv,**kwargs:type('Result',(),{'stdout':
+        'JobId=123 Account=uit Partition=normal QOS=mig3-71 NumCPUs=8 TimeLimit=3-00:00:00 '
+        'AllocTRES=cpu=8,mem=64G,node=1,gres/gpu=1,gres/gpu:3g.71gb=1'})())
+    value=capture_allocation()
+    assert value=={'job_id':'123','account':'uit','partition':'normal','qos':'mig3-71','cpu_count':8,
+                   'memory':'64G','walltime':'3-00:00:00','gres':'gpu:3g.71gb:1'}
+
+
+@pytest.mark.parametrize('observation',[
+    'JobId=321 Account=uit Partition=normal QOS=mig3-71 NumCPUs=8 TimeLimit=3-00:00:00 AllocTRES=cpu=8,mem=64G,gres/gpu=1,gres/gpu:3g.71gb=1',
+    'JobId=123 Account=uit Partition=normal QOS=mig3-71 NumCPUs=8 TimeLimit=3-00:00:00 AllocTRES=cpu=8,mem=64G,gres/gpu=2,gres/gpu:3g.71gb=2',
+    'JobId=123 Account=uit Partition=normal QOS=mig3-71 NumCPUs=8 TimeLimit=3-00:00:00 AllocTRES=cpu=8,mem=64G,gres/gpu=1',
+])
+def test_allocation_rejects_wrong_job_or_unidentified_gpu_profile(monkeypatch,observation):
+    from geobench.deployment import capture_allocation
+    monkeypatch.setenv('SLURM_JOB_ID','123')
+    monkeypatch.setattr('subprocess.run',lambda *args,**kwargs:type('Result',(),{'stdout':observation})())
+    with pytest.raises(ValueError,match='allocation'):capture_allocation()
+
+
 def test_model_materialization_and_locked_probe_inputs(tmp_path):
     source=tmp_path/'source';source.mkdir();(source/'weights.pth').write_bytes(b'verified fixture weights')
     descriptor={'repository':'fixture/efficientnet','revision':'a'*40,'files':{'weights.pth':sha256_file(source/'weights.pth')}}
@@ -33,7 +56,8 @@ def test_site_inspection_uses_private_inputs_and_read_only_commands(tmp_path,mon
     assert all('user@fixture.invalid' in argv for argv in calls)
 
 
-def test_runtime_freeze_binds_disposable_probe_model_environment_and_source(tmp_path,monkeypatch):
+@pytest.mark.parametrize('drift',[False,True])
+def test_runtime_freeze_binds_disposable_probe_model_environment_and_source(tmp_path,monkeypatch,drift):
     import torch
     from geobench.artifacts import publish_records
     from geobench.deployment import freeze_runtime
@@ -41,9 +65,6 @@ def test_runtime_freeze_binds_disposable_probe_model_environment_and_source(tmp_
     root=tmp_path/'artifacts'
     model=stage_model(root,'classifier',source,{'repository':'fixture/weights','revision':'a'*40,
         'files':{'weights.pth':sha256_file(source/'weights.pth')}},owner_token='fixture')
-    publish_records(root,'deployment/probes/classifier','probe:classifier',{'probe.json':json.dumps({
-        'role':'classifier','state_discarded':True,'job_id':'fixture','max_memory_bytes':1024}).encode()},
-        {model.relative_to(root).as_posix():sha256_file(model)},owner_token='fixture')
     monkeypatch.setattr(torch.cuda,'is_available',lambda:True)
     monkeypatch.setattr(torch.cuda,'get_device_name',lambda:'fixture GPU')
     monkeypatch.setattr(torch.cuda,'get_device_properties',lambda index:type('Properties',(),{'total_memory':1024})())
@@ -54,11 +75,22 @@ def test_runtime_freeze_binds_disposable_probe_model_environment_and_source(tmp_
     def fake(argv,**kwargs):
         calls.append(argv);return type('Result',(),{'stdout':'fixture export'})()
     monkeypatch.setattr('subprocess.run',fake)
+    from geobench.deployment import capture_runtime
+    from geobench.config import verified_configuration
+    measured=capture_runtime()
+    if drift:measured['environment']['packages']['torch']['version']='different'
+    publish_records(root,'deployment/probes/classifier','probe:classifier',{'probe.json':json.dumps({
+        'role':'classifier','state_discarded':True,'job_id':'fixture','max_memory_bytes':1024,
+        'execution_runtime':measured,'configuration_sha256':verified_configuration()['sha256']}).encode()},
+        {model.relative_to(root).as_posix():sha256_file(model)},owner_token='fixture')
+    if drift:
+        with pytest.raises(ValueError,match='runtime'):freeze_runtime(root,owner_token='fixture')
+        return
     lock=freeze_runtime(root,owner_token='fixture')
     record=json.loads((lock.parent/'runtime.json').read_text())
     assert record['weights_sha256']==sha256_file(source/'weights.pth') and record['code_sha256']['training.py']
     assert {'pip_freeze.txt','conda_explicit.txt'}<=set(verify_lock(lock,boundary=root)['files'])
-    assert len(calls)==3
+    assert (lock.parent/'pip_freeze.txt').read_text()=='fixture export'
 
 
 @pytest.mark.parametrize('field',['code_sha256','environment','device','cuda','cudnn','driver_version','device_memory_bytes'])

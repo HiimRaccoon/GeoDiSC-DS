@@ -82,7 +82,7 @@ def inspect_deployment(root, profile, *, owner_token):
     resolved = None if profile['profile'] is None else validate_profile(profile['profile'])
     config = verified_configuration()
     evidence = profile.get('evidence', {})
-    assessment = assess_readiness(root, evidence)
+    assessment = assess_readiness(root, evidence,expected_profile=resolved)
     result = {'status': {'site': assessment['checks']['V01'], 'dino': assessment['checks']['V06']},
               'verification': assessment['checks'], 'roles': assessment['roles'],
               'python': platform.python_version(), 'configuration_sha256': config['sha256'],
@@ -221,7 +221,123 @@ CONFORMANCE_CHECKS = {
 }
 
 
-def assess_readiness(root, evidence):
+def _verify_probe(root,role,record,probe_path,profile):
+    """Bind the measured workload to the reviewed role runtime and allocation."""
+    import csv,json,math
+    from .artifacts import _inside,sha256_file,verify_lock
+    from .config import verified_configuration
+    from .deployment import capture_runtime
+    probe=verify_lock(probe_path,boundary=root)
+    if probe['identity']!=f'probe:{role}' or 'probe.json' not in probe['files']:raise ValueError('probe role mismatch')
+    observed=json.loads((probe_path.parent/'probe.json').read_text(encoding='utf-8'))
+    def positive(value):return type(value) in (int,float) and math.isfinite(value) and value>0
+    if (observed.get('role')!=role or observed.get('status')!='observed' or observed.get('state_discarded') is not True
+            or observed.get('warmup_discarded') is not True or not observed.get('job_id')
+            or any(not positive(observed.get(key)) for key in ('max_memory_bytes','seconds','measured_examples','examples_per_second'))
+            or not math.isclose(observed['examples_per_second'],observed['measured_examples']/observed['seconds'],rel_tol=1e-9)):
+        raise ValueError('invalid measured probe evidence')
+    runtime=observed.get('execution_runtime')
+    if not isinstance(runtime,dict) or runtime!=record.get('execution_runtime'):raise ValueError('reviewed role runtime mismatch')
+    if any(runtime.get(key)!=value for key,value in capture_runtime(include_device=False).items()):
+        raise ValueError('probe source, package or CUDA runtime drift')
+    if (any(not isinstance(runtime.get(key),str) or not runtime[key] for key in ('cuda','driver_version','device'))
+            or not positive(runtime.get('device_memory_bytes')) or observed['max_memory_bytes']>runtime['device_memory_bytes']):
+        raise ValueError('probe GPU identity or memory mismatch')
+    required={'torch','torchvision','numpy','Pillow'}|({'diffusers','transformers'} if role=='diffusion' else {'transformers'} if role=='dino' else set())
+    packages=runtime.get('environment',{}).get('packages',{})
+    if any(not isinstance(packages.get(name),dict) or not packages[name].get('version') or not packages[name].get('origin') for name in required):
+        raise ValueError('unresolved role runtime packages')
+    if not isinstance(runtime.get('code_sha256'),dict) or not runtime['code_sha256']:raise ValueError('probe source identity missing')
+    if observed.get('configuration_sha256')!=verified_configuration()['sha256']:raise ValueError('probe configuration drift')
+    profile=validate_profile(profile)
+    capacity={'gpu:3g.71gb:1':71,'gpu:7g.141gb:1':141}[profile['gres']]*1024**3
+    if runtime['device_memory_bytes']>capacity:raise ValueError('probe device exceeds declared GPU slice')
+    if record.get('profile')!=profile:raise ValueError('reviewed role profile mismatch')
+    allocation=observed.get('allocation')
+    if not isinstance(allocation,dict) or allocation.get('job_id')!=observed['job_id']:raise ValueError('probe allocation identity mismatch')
+    def memory(value):
+        match=re.fullmatch(r'([1-9][0-9]*)([KMGTP])',str(value))
+        if not match:raise ValueError('probe allocation memory invalid')
+        return int(match[1])*1024**('KMGTP'.index(match[2])+1)
+    def duration(value):
+        match=re.fullmatch(r'(?:(\d+)-)?(\d+):([0-5]\d):([0-5]\d)',str(value))
+        if not match:raise ValueError('probe allocation walltime invalid')
+        days,hours,minutes,seconds=match.groups()
+        return int(days or 0)*86400+int(hours)*3600+int(minutes)*60+int(seconds)
+    for key in ('account','partition','qos','cpu_count','gres'):
+        if allocation.get(key)!=profile[key]:raise ValueError('probe allocation profile mismatch: '+key)
+    if memory(allocation.get('memory'))!=memory(profile['memory']) or duration(allocation.get('walltime'))!=duration(profile['walltime']):
+        raise ValueError('probe allocation resources mismatch')
+    model_ref=record.get('model_lock')
+    if not isinstance(model_ref,str) or observed.get('model_lock')!=model_ref:raise ValueError('probe model identity mismatch')
+    expected={'classifier':'classifier-weights','diffusion':'sd15-snapshot','dino':'dinov3-snapshot'}[role]
+    references={model_ref:expected,'splits/lock.json':None,'deployment/data_readiness/lock.json':'data-readiness',
+                f'deployment/probe_inputs/{role}/lock.json':f'probe-input:{role}'}
+    locks={}
+    for reference,identity in references.items():
+        path=_inside(root,reference)
+        if probe['dependencies'].get(reference)!=sha256_file(path):raise ValueError('probe dependency mismatch: '+reference)
+        locked=verify_lock(path,boundary=root);locks[reference]=locked
+        if identity is not None and locked['identity']!=identity:raise ValueError('probe dependency identity mismatch')
+    data=locks['splits/lock.json']
+    if not data['identity'].startswith('common-data:') or not {'train.csv','class_groups.csv'}<=set(data['files']):raise ValueError('probe source membership missing')
+    input_ref=f'deployment/probe_inputs/{role}/lock.json';inputs=locks[input_ref]
+    if ('input.json' not in inputs['files'] or inputs['dependencies'].get(model_ref)!=sha256_file(_inside(root,model_ref))
+            or json.loads((_inside(root,input_ref).parent/'input.json').read_text())!={'model_lock':model_ref}):
+        raise ValueError('probe input model binding mismatch')
+    if 'model.json' not in locks[model_ref]['files']:raise ValueError('probe model receipt missing')
+    metadata=json.loads((_inside(root,model_ref).parent/'model.json').read_text())
+    if not metadata.get('repository') or not re.fullmatch('[0-9a-f]{40}',str(metadata.get('revision',''))):raise ValueError('probe immutable model identity missing')
+    if role=='dino':
+        from .config import METHODS
+        if metadata['repository']!=METHODS['mining']['model'] or metadata['revision']!=METHODS['mining']['revision']:raise ValueError('probe DINO checkpoint mismatch')
+    with (root/'splits/train.csv').open(encoding='utf-8',newline='') as stream:sources={row['image_id']:row for row in csv.DictReader(stream)}
+    with (root/'splits/class_groups.csv').open(encoding='utf-8',newline='') as stream:countries={int(row['class_id']):row['class_name'] for row in csv.DictReader(stream)}
+    observations=observed.get('observations')
+    if not isinstance(observations,list) or not observations or any(not isinstance(row,dict) for row in observations):raise ValueError('probe workload missing')
+    if role=='diffusion':
+        expected_work={(w,h,strength,variant) for w,h in ((1536,662),(1030,703)) for strength in (.25,.35,.5) for variant in ('A2','A3')}
+        coverage=[]
+        for row in observations:
+            source=sources.get(row.get('source_id'))
+            size=row.get('source_size')
+            if not source or size!=[int(source['width']),int(source['height'])]:raise ValueError('probe native source identity mismatch')
+            w,h=size;left,top=((-w)%8)//2,((-h)%8)//2
+            padding={'original_size':size,'padded_size':[w+(-w)%8,h+(-h)%8],'offsets':[left,top,(-w)%8-left,(-h)%8-top],
+                     'crop_bbox':[left,top,left+w,top+h]}
+            strength=row.get('strength');steps=int(50*strength) if strength in (.25,.35,.5) else None
+            if (row.get('shape')!=[3,h,w] or row.get('padding')!=padding or row.get('branches')!=3
+                    or row.get('configured_steps')!=50 or row.get('active_steps')!=steps or row.get('guidance_steps')!=steps
+                    or row.get('class_id')!=int(source['class_id']) or row.get('country')!=source['class_name']
+                    or countries.get(row.get('class_id'))!=row.get('country')
+                    or row.get('confuser_country') not in countries.values() or row['confuser_country']==row['country'] or not positive(row.get('seconds'))):
+                raise ValueError('probe native geometry or guidance workload mismatch')
+            coverage.append((w,h,strength,row.get('variant')))
+        if len(coverage)!=12 or set(coverage)!=expected_work or observed['measured_examples']!=12:raise ValueError('probe diffusion coverage incomplete')
+    elif role=='classifier':
+        coverage=[]
+        for row in observations:
+            batch=row.get('batch');phase=row.get('phase')
+            if row.get('input_shape')!=[batch,3,384,896]:raise ValueError('probe classifier geometry mismatch')
+            if phase=='training':
+                if row.get('a4_mixed') is not True or not positive(row.get('loss')):raise ValueError('probe classifier update missing')
+            elif phase!='inference' or row.get('shape')!=[batch,124]:raise ValueError('probe classifier inference missing')
+            coverage.append((phase,batch))
+        if sorted(coverage)!=[('inference',1),('inference',128),('training',1),('training',128)] or observed['measured_examples']!=258:
+            raise ValueError('probe classifier batch coverage incomplete')
+    else:
+        batches=[]
+        for row in observations:
+            shape=row.get('shape');processor=row.get('processor')
+            if (not isinstance(shape,list) or len(shape)!=2 or shape[1]!=768 or not isinstance(processor,list) or len(processor)!=1
+                    or processor[0].get('pixel_dtype')!='torch.float32' or len(processor[0].get('pixel_shape',[]))!=4
+                    or processor[0]['pixel_shape'][:2]!=[shape[0],3] or any(type(value) is not int or value<1 for value in processor[0]['pixel_shape'])):
+                raise ValueError('probe DINO processor or feature mismatch')
+            batches.append(shape[0])
+        if batches!=[32,1] or observed['measured_examples']!=33:raise ValueError('probe DINO batch coverage incomplete')
+
+
+def assess_readiness(root, evidence,*,expected_profile=None,expected_roles=None):
     """Verify explicit locked evidence; absent observations remain pending."""
     from pathlib import Path
     import json
@@ -230,7 +346,10 @@ def assess_readiness(root, evidence):
     known = set().union(*ROLE_REQUIREMENTS.values())
     if not isinstance(evidence, dict) or set(evidence) - known:
         raise ValueError('unknown evidence roles')
+    if expected_roles is not None and (not isinstance(expected_roles,(set,frozenset)) or expected_roles-set(ROLE_REQUIREMENTS)):
+        raise ValueError('unknown requested workload roles')
     checks = {name: 'pending' for name in sorted(known)}
+    records={};probes=[]
     for name, reference in evidence.items():
         if not isinstance(reference, dict) or set(reference) != {'path','sha256'}:
             raise ValueError('invalid evidence reference')
@@ -255,6 +374,7 @@ def assess_readiness(root, evidence):
         except (OSError, json.JSONDecodeError) as exc:
             raise ValueError('invalid verification record') from exc
         checks[name] = 'evidence_present'
+        records[name]=record
         # Operator-reviewed, scoped observations must accompany the raw evidence.
         conformance=record.get('conformance')
         if (isinstance(conformance,dict) and set(conformance)==CONFORMANCE_CHECKS[name]
@@ -264,13 +384,19 @@ def assess_readiness(root, evidence):
                 probe_path=record.get('probe_lock')
                 if not isinstance(probe_path,str) or probe_path not in lock['dependencies']:
                     raise ValueError('shared probe dependency required')
-                probe=verify_lock(_inside(root,probe_path),boundary=root)
-                if probe['identity']!=f'probe:{role}' or 'probe.json' not in probe['files']:raise ValueError('probe role mismatch')
-                observation=json.loads((_inside(root,probe_path).parent/'probe.json').read_text(encoding='utf-8'))
-                if (observation.get('role')!=role or observation.get('state_discarded') is not True
-                        or not observation.get('job_id') or observation.get('max_memory_bytes',0)<=0 or observation.get('seconds',0)<=0):
-                    raise ValueError('invalid measured probe evidence')
+                probes.append((role,record,_inside(root,probe_path)))
             checks[name] = 'verified'
+    site=records.get('V03',{})
+    profiles=site.get('role_profiles',{})
+    if not isinstance(profiles,dict) or set(profiles)-set(ROLE_REQUIREMENTS):raise ValueError('invalid reviewed role profiles')
+    profiles={role:validate_profile(profile) for role,profile in profiles.items()}
+    if probes and expected_profile is not None and expected_roles is None and expected_profile!=site.get('profile'):
+        raise ValueError('requested GPU profile differs from verified site profile')
+    for role,record,path in probes:
+        profile=profiles.get(role,site.get('profile'))
+        if expected_profile is not None and expected_roles is not None and role in expected_roles and expected_profile!=profile:
+            raise ValueError('requested GPU profile differs from verified role profile')
+        _verify_probe(root,role,record,path,profile)
     return {'checks': checks, 'roles': {role: all(checks[key] == 'verified' for key in requirements)
                                       for role, requirements in ROLE_REQUIREMENTS.items()}}
 

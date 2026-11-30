@@ -5,7 +5,9 @@ from geobench.bindings import CONDITIONS,SEEDS,prepare_run,encoded
 from geobench.config import resolve_run
 
 
-def test_eighteen_descriptors_and_a4_share_exact_a3_pool(tmp_path):
+def test_eighteen_descriptors_and_a4_share_exact_a3_pool(tmp_path,monkeypatch):
+    # Upstream search is tested end to end in test_training_run.py.
+    monkeypatch.setattr('geobench.selection.verify_selected_strength',lambda root:{'selected_strength':.25})
     def lock(path,identity,deps=None,files=None,name='lock.json'):
         result=publish_records(tmp_path,path,identity,files or {'record.json':b'{}'},deps or {},owner_token='fixture',lock_name=name)
         return {result.relative_to(tmp_path).as_posix():sha256_file(result)}
@@ -34,7 +36,8 @@ def test_eighteen_descriptors_and_a4_share_exact_a3_pool(tmp_path):
                 binding=json.loads((result.parent/'pool_binding.json').read_text())
                 assert binding['new_images']==0 and binding['total_steps']==20
                 assert descriptor['dependencies']['pool']['path']=='pools/E3-A3/pool_lock.json'
-    from geobench.bindings import plan_fresh_e1e2
-    fresh=plan_fresh_e1e2(tmp_path,'reuse not possible for all three seeds',owner_token='fixture')
-    record=json.loads((fresh.parent/'plan.json').read_text())
-    assert record['mode']=='fresh' and record['seeds']==[42,123,2026] and record['executions']==27
+    with pytest.raises(ValueError,match='official'):
+        prepare_run(tmp_path,'E1E2/2027',owner_token='fixture')
+    from geobench.cli import main
+    for command in ('bind-selected','plan-fresh-e1e2'):
+        with pytest.raises(SystemExit):main([command,'--root',str(tmp_path)])

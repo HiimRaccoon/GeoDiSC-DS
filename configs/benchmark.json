@@ -108,8 +108,17 @@
       123,
       2026
     ],
+    "tuning": 2027,
     "split": 42,
     "augmentation": 314159
+  },
+  "strength_tuning": {
+    "runs": 3,
+    "selection": "tail_f1_at_overall_best",
+    "tie_break": "smallest_strength",
+    "test_evaluation": false,
+    "official_checkpoint_reuse": false,
+    "classifier_executions": 21
   },
   "evaluation": {
     "ranking": "descending_logit_ascending_class_id",

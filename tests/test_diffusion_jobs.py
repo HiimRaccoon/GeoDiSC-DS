@@ -120,6 +120,9 @@ def test_guidance_failure_records_nullable_strict_json_diagnostics():
     row=failure.value.guidance[0]
     assert row['N']==12 and row['status']=='rejected' and row['d_pos'] is None and row['alpha'] is None
     assert {'t_sched','t_norm','baseline_type','positive_statistics','confuser_statistics','scheduler_update_index'}<=set(row)
+    assert row['t_norm']==1.0 and row['gamma']==0.0
+    assert isinstance(row['positive_noise_seed'],int)
+    assert row['positive_statistics']['original_std']==0.0
     json.dumps(row,allow_nan=False)
 
 
@@ -136,6 +139,72 @@ def test_nonfinite_unet_output_is_retryable_with_strict_failure_trace(variant,va
             text_encoder=VariedText(),scheduler=Scheduler(),device='cpu',vae_seed=1,latent_seed=2,
             variant=variant,confuser_country='Other' if variant!='A1' else None,class_id=0,slot=0,attempt=0)
     assert failure.value.guidance[0]['status']=='rejected'
+    row=failure.value.guidance[0]
+    assert row['t_norm']==1.0 and row['gamma']==0.0
+    assert isinstance(row['positive_noise_seed'],int) and row['positive_statistics']['corrupted_std']>0
+    assert row['baseline_norm'] is None
+
+
+@pytest.mark.parametrize('failure_stage',['noise','scheduler','decode'])
+def test_late_numerical_rejection_keeps_guidance_and_seed_provenance(failure_stage):
+    import json
+    from geobench.augmentation.quality import TechnicalRejection
+    class VariedText:
+        def __call__(self,ids):return (torch.arange(154,dtype=torch.float32).reshape(1,77,2),)
+    class BrokenScheduler(Scheduler):
+        def add_noise(self,*args):
+            result=super().add_noise(*args)
+            return result*float('nan') if failure_stage=='noise' else result
+        def step(self,*args):
+            result=super().step(*args)
+            if failure_stage=='scheduler':result.prev_sample.fill_(float('nan'))
+            return result
+    class BrokenVAE(VAE):
+        def decode(self,latent):
+            result=super().decode(latent)
+            if failure_stage=='decode':result.sample.fill_(float('nan'))
+            return result
+    with pytest.raises(TechnicalRejection) as failure:
+        generate_image(Image.new('RGB',(15,15)),'Example',.25,vae=BrokenVAE(),unet=UNet(),tokenizer=Tokenizer(),
+            text_encoder=VariedText(),scheduler=BrokenScheduler(),device='cpu',vae_seed=1,latent_seed=2,
+            variant='A1',role='final',class_id=0,slot=0,attempt=0)
+    trace=failure.value.guidance
+    assert failure.value.provenance['vae_seed']==1 and failure.value.provenance['latent_seed']==2
+    if failure_stage!='noise':
+        assert trace and trace[-1]['positive_noise_seed'] is not None
+        assert trace[-1]['gamma'] is not None
+    json.dumps(failure.value.provenance,allow_nan=False)
+
+
+def test_infrastructure_error_exposes_completed_prefix_and_current_step():
+    class VariedText:
+        def __call__(self,ids):return (torch.arange(154,dtype=torch.float32).reshape(1,77,2),)
+    class InterruptedScheduler(Scheduler):
+        def step(self,*args):
+            if self.calls==1:raise RuntimeError('fixture interruption')
+            return super().step(*args)
+    committed=[]
+    with pytest.raises(RuntimeError,match='fixture interruption') as failure:
+        generate_image(Image.new('RGB',(15,15)),'Example',.25,vae=VAE(),unet=UNet(),tokenizer=Tokenizer(),
+            text_encoder=VariedText(),scheduler=InterruptedScheduler(),device='cpu',vae_seed=1,latent_seed=2,
+            variant='A1',role='final',class_id=0,slot=0,attempt=0,diagnostic_callback=lambda rows:committed.append(list(rows)))
+    assert len(committed[-1])==1 and committed[-1][0]['scheduler_update_index']==0
+    assert len(failure.value.guidance)==2
+    assert failure.value.guidance[-1]['status']=='interrupted'
+    assert failure.value.guidance[-1]['step']==1 and failure.value.guidance[-1]['t_norm']==pytest.approx(10/11)
+    assert failure.value.guidance[-1]['scheduler_update_index'] is None
+
+
+def test_scaling_interruption_keeps_known_timestep_fields():
+    class InterruptedScheduler(Scheduler):
+        def scale_model_input(self,*args):raise RuntimeError('scaling interrupted')
+    with pytest.raises(RuntimeError,match='scaling interrupted') as failure:
+        generate_image(Image.new('RGB',(15,15)),'Example',.25,vae=VAE(),unet=UNet(),tokenizer=Tokenizer(),
+            text_encoder=Text(),scheduler=InterruptedScheduler(),device='cpu',vae_seed=1,latent_seed=2,
+            variant='A1',role='final',class_id=0,slot=0,attempt=0)
+    row=failure.value.guidance[0]
+    assert row['t_norm']==1. and row['gamma']==0. and row['N']==12
+    assert row['positive_noise_seed'] is None and row['baseline_type']=='empty'
 
 
 def test_runtime_loader_explicitly_selects_confirmed_standard_attention(monkeypatch,tmp_path):

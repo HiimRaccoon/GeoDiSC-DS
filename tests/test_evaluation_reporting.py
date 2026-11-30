@@ -5,6 +5,20 @@ import torch
 from geobench.evaluation import prediction_exports
 
 
+def test_report_audits_cross_variant_duplicates_after_concurrent_publication(tmp_path):
+    from geobench.artifacts import publish_records
+    from geobench.reporting import cross_variant_duplicates
+    paths=[]
+    for variant in ('E1E2','E3-A1'):
+        manifest=f'image_id,class_id,sample_type,sha256,decoded_pixel_sha256\n{variant},0,final_synthetic,abc,xyz\n'
+        lock=publish_records(tmp_path,f'pools/{variant}',f'pool:{variant}',{'manifest.csv':manifest.encode()},
+            {},owner_token='fixture',lock_name='pool_lock.json')
+        paths.append(lock.relative_to(tmp_path).as_posix())
+    rows=cross_variant_duplicates(tmp_path,paths+paths)
+    assert len(rows)==1 and rows[0]['file_match'] and rows[0]['pixel_match']
+    assert rows[0]['left']['pool']!=rows[0]['right']['pool']
+
+
 def classes():
     return [{'class_id':str(c),'class_name':str(c),'group':'extreme-tail','n_original':'2','n_train':'1','singleton':'false'} for c in range(124)]
 
@@ -78,6 +92,7 @@ def test_complete_reporting_recomputes_eighteen_locks_and_aliases(tmp_path,monke
     assert all(r['display_percent']=='100.00 ± 0.00' for r in main if r['scope']=='overall' and r['metric']=='macro_f1')
     assert all('evaluated_classes' in r and 'real_support' in r for r in main)
     report_text=(lock.parent/'final_report.md').read_text(encoding='utf-8')
+    assert '21 = 3 seed-2027 tuning runs + 18 official runs' in report_text
     assert all(title in report_text for title in ('Cumulative ablation','Per-seed appendix','Deployment verification history','No locked deployment verification report','Geo adaptations follow E3 specification G08'))
     assert reporting.report(tmp_path,owner_token='fixture')==lock
     target=tmp_path/'runs/E0/seed_42'

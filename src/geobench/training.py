@@ -241,7 +241,7 @@ def train_run(root, run_id, *, owner_token):
 
 
 def train_tuning(root, strength, seed, *, owner_token):
-    """Train one of the nine frozen E2 search identities using the shared trainer."""
+    """Train one of three seed-2027 search runs using the shared trainer."""
     return _train_run(root,None,owner_token=owner_token,tuning=(strength,seed))
 
 
@@ -267,6 +267,9 @@ def _train_run(root, run_id, *, owner_token, tuning=None):
     if tuning is None:
         descriptor = resolve_run(root, run_id)
         condition, seed = descriptor['condition'], descriptor['seed']
+        if condition!='E0':
+            from .selection import verify_selected_strength
+            verify_selected_strength(root)
         target = root/'runs'/condition/f'seed_{seed}'
         descriptor_path = target/'descriptor.json'
         descriptor_bytes = descriptor_path.read_bytes()
@@ -291,11 +294,6 @@ def _train_run(root, run_id, *, owner_token, tuning=None):
     dependencies = {item['path']:item['sha256'] for item in descriptor['dependencies'].values()}
     if tuning is not None:
         dependencies['tuning/E2/lock.json']=sha256_file(root/'tuning/E2/lock.json')
-    elif condition=='E1E2':
-        if (root/'runs/E1E2/lock.json').exists():raise ValueError('official E1E2 triplet already bound; do not retrain')
-        fresh=root/'runs/E1E2/plan/lock.json';plan=verify_lock(fresh,boundary=root)
-        if plan['identity']!='fresh-triplet:E1E2':raise ValueError('fresh three-seed plan required')
-        dependencies[fresh.relative_to(root).as_posix()]=sha256_file(fresh)
     dependencies[readiness_path.relative_to(root).as_posix()] = sha256_file(readiness_path)
     existing = target/'checkpoint_lock.json'
     if existing.exists():

@@ -28,6 +28,8 @@ def run_probe(root,role,*,owner_token):
     dataset_root=Path(json.loads((readiness.parent/'V01.json').read_text())['dataset_root'])
     with (data_path.parent/'train.csv').open(encoding='utf-8',newline='') as stream:rows=list(csv.DictReader(stream))
     with (data_path.parent/'class_groups.csv').open(encoding='utf-8',newline='') as stream:groups=list(csv.DictReader(stream))
+    from .deployment import capture_allocation,capture_runtime
+    allocation=capture_allocation()
     observations=[];model=None;measured_examples=0
     def begin_measurement():
         torch.cuda.synchronize();torch.cuda.reset_peak_memory_stats()
@@ -63,12 +65,12 @@ def run_probe(root,role,*,owner_token):
         started=begin_measurement()
         for images,labels in loader:
             loss=update(images,labels);measured_examples+=len(labels)
-            observations.append({'phase':'training','batch':len(labels),'loss':float(loss)})
+            observations.append({'phase':'training','batch':len(labels),'loss':float(loss),'input_shape':list(images.shape),'a4_mixed':True})
         model.eval()
         with torch.inference_mode():
             for images,labels in eval_loader:
                 logits=model(images.to('cuda'));measured_examples+=len(labels)
-                observations.append({'phase':'inference','batch':len(labels),'shape':list(logits.shape)})
+                observations.append({'phase':'inference','batch':len(labels),'shape':list(logits.shape),'input_shape':list(images.shape)})
     else:
         from .preflight import verify_model_snapshot
         if 'model.json' not in model_lock['files']:raise ValueError('model metadata required')
@@ -79,12 +81,22 @@ def run_probe(root,role,*,owner_token):
         snapshot=_inside(model_path.parent,metadata['snapshot'])
         inventory={key.removeprefix(metadata['snapshot']+'/'):digest for key,digest in model_lock['files'].items() if key.startswith(metadata['snapshot']+'/')}
         verify_model_snapshot(snapshot,role,{'repository':metadata['repository'],'revision':metadata['revision'],'files':inventory})
-        images=[]
+        images=[];sources=[]
         from .images import decoded_pixel_sha256
-        for row in rows[:33]:
+        if role=='diffusion':
+            sizes={(1536,662),(1030,703)};selected={}
+            for row in rows:
+                size=(int(row['width']),int(row['height']))
+                if size in sizes and size not in selected:selected[size]=row
+            if set(selected)!=sizes:raise ValueError('diffusion probe requires both native source sizes')
+            sources=[selected[size] for size in sorted(sizes)]
+        else:sources=rows[:33]
+        for row in sources:
             path=_inside(dataset_root,row['relative_path'])
             if sha256_file(path)!=row['sha256'] or decoded_pixel_sha256(path)!=row['decoded_pixel_sha256']:raise ValueError('probe source mismatch')
-            images.append(decode(path))
+            image=decode(path)
+            if role=='diffusion' and list(image.size)!=[int(row['width']),int(row['height'])]:raise ValueError('native source size mismatch')
+            images.append(image)
         if role=='dino':
             from .augmentation.mining import _load_dino,extract_cls
             model,processor,device=_load_dino(snapshot)
@@ -101,20 +113,34 @@ def run_probe(root,role,*,owner_token):
             from .augmentation.diffusion import _load_runtime,generate_image
             runtime=_load_runtime(snapshot)
             if len(groups)<2 or not images:raise ValueError('diffusion probe requires two classes')
-            generate_image(images[0],groups[0]['class_name'],.5,**runtime,vae_seed=42,latent_seed=123,
-                variant='A2',confuser_country=groups[1]['class_name'],role='final',class_id=int(groups[0]['class_id']),slot=0,attempt=0)
+            mapping={int(group['class_id']):group['class_name'] for group in groups}
+            def generate(image,source,strength,variant):
+                class_id=int(source['class_id']);country=mapping[class_id]
+                if source['class_name']!=country:raise ValueError('probe source country mismatch')
+                confuser=next(name for key,name in sorted(mapping.items()) if key!=class_id)
+                value,info=generate_image(image,country,strength,**runtime,vae_seed=42,latent_seed=123,
+                    variant=variant,confuser_country=confuser,role='final',class_id=class_id,slot=0,attempt=0)
+                return value,info,confuser
+            generate(images[0],sources[0],.5,'A2')
             started=begin_measurement()
-            for strength in (.25,.35,.5):
-                value,info=generate_image(images[0],groups[0]['class_name'],strength,**runtime,vae_seed=42,latent_seed=123,
-                    variant='A2',confuser_country=groups[1]['class_name'],role='final',class_id=int(groups[0]['class_id']),slot=0,attempt=0)
-                observations.append({'strength':strength,'shape':list(value.shape),'active_steps':info['active_steps']})
-                measured_examples+=1
+            for image,source in zip(images,sources):
+                for strength in (.25,.35,.5):
+                    for variant in ('A2','A3'):
+                        tick=time.perf_counter();value,info,confuser=generate(image,source,strength,variant)
+                        torch.cuda.synchronize()
+                        observations.append({'strength':strength,'variant':variant,'branches':3,'source_id':source['image_id'],
+                            'source_size':list(image.size),'class_id':int(source['class_id']),'country':source['class_name'],
+                            'confuser_country':confuser,'shape':list(value.shape),'padding':info['padding'],
+                            'active_steps':info['active_steps'],'configured_steps':info['configured_steps'],
+                            'guidance_steps':len(info['guidance']),'seconds':time.perf_counter()-tick})
+                        measured_examples+=1
     torch.cuda.synchronize()
     elapsed=time.perf_counter()-started
     result={'role':role,'status':'observed','job_id':os.environ['SLURM_JOB_ID'],'seconds':elapsed,
             'max_memory_bytes':torch.cuda.max_memory_allocated(),'device':torch.cuda.get_device_name(),
             'torch_version':torch.__version__,'configuration_sha256':verified_configuration()['sha256'],'observations':observations,
             'state_discarded':True,'warmup_discarded':True,'measured_examples':measured_examples,'examples_per_second':measured_examples/elapsed}
+    result.update(execution_runtime=capture_runtime(),allocation=allocation,model_lock=settings['model_lock'])
     del model
     torch.cuda.empty_cache()
     dependencies={path.relative_to(root).as_posix():sha256_file(path) for path in (input_path,model_path,data_path,readiness)}

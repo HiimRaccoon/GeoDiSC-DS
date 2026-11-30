@@ -11,7 +11,7 @@ from .artifacts import sha256_file
 
 
 def build_classifier(weights_path, expected_sha256, *, seed):
-    if type(seed) is not int or seed not in (42, 123, 2026):
+    if type(seed) is not int or seed not in (42, 123, 2026, 2027):
         raise ValueError('unsupported training seed')
     if sha256_file(weights_path) != expected_sha256:
         raise ValueError('classifier weights hash mismatch')
@@ -29,7 +29,7 @@ def build_classifier(weights_path, expected_sha256, *, seed):
 
 
 def create_initializations(root, *, owner_token):
-    """Freeze one shared initial state per official seed from a verified runtime."""
+    """Freeze official seed states and a separate shared tuning-seed state."""
     import hashlib
     import io
     import json
@@ -55,7 +55,7 @@ def create_initializations(root, *, owner_token):
         raise ValueError('runtime weights are not covered by model lock')
     paths = []
     with active_writer(root):
-        for seed in (42,123,2026):
+        for seed in (42,123,2026,2027):
             target = _inside(root,f'initializations/seed_{seed}')
             identity = f'initialization:{seed}'
             token_value = hashlib.sha256((identity+'\0'+owner_token).encode()).hexdigest()
@@ -80,7 +80,7 @@ def create_initializations(root, *, owner_token):
         try:
             stage = staging_path(index_root,index_token)
             dependencies = {path.relative_to(root).as_posix():sha256_file(path) for path in paths}
-            index = {'seeds':[42,123,2026], 'locks':dependencies}
+            index = {'seeds':[42,123,2026,2027], 'locks':dependencies}
             complete_temporary(stage/'index.json',(json.dumps(index,sort_keys=True,separators=(',', ':'))+'\n').encode())
             return publish_lock(index_root,{'identity':'initializations','files':['index.json'],
                                 'dependencies':dependencies,'artifact_root':root,'claim':index_token})

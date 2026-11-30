@@ -1,10 +1,10 @@
 # 02 — E1 + E2 Hybrid Augmentation Baseline Specification
 
-> **Workflow (2026-11-28):** Implementation completion means the production implementation exists and required local unit/integration tests pass, including fixture or mock tests where needed. Deployment verification means actual UIT environment, data, models, resources, recovery and shared-code runtime checks have passed with evidence. Scientific execution completion means the required official runs, evaluations and report locks exist and verify. Pending deployment evidence never blocks writing or locally testing independent implementation; it continues to gate the corresponding real artifact publication, jobs and scientific stages. Full scientific execution requires separate user approval. Confirmed research requirements and acceptance rules are unchanged.
+> **Workflow (2026-11-28):** Implementation completion means the production implementation exists and required local unit/integration tests pass, including fixture or mock tests where needed. Deployment verification means actual UIT environment, data, models, resources, recovery and shared-code runtime checks have passed with evidence. Scientific execution completion means the required official runs, evaluations and report locks exist and verify. Pending deployment evidence never blocks writing or locally testing independent implementation; it continues to gate the corresponding real artifact publication, jobs and scientific stages. Full scientific execution requires separate user approval. The user-confirmed 2026-11-30 protocol revision below governs tuning; all other confirmed research requirements remain unchanged.
 
 
-**Phiên bản:** 1.2\
-**Ngày:** 2026-11-26\
+**Phiên bản:** 1.3\
+**Ngày:** 2026-11-30\
 **Official condition ID:** `E1E2`\
 **Phạm vi:** E1 Traditional Augmentation, E2 Base Diffusion và hybrid classifier baseline.\
 **Trạng thái:** D01–D10 đã CONFIRMED theo xác nhận của người dùng, gồm revisions D02/D09/D10. Model/environment snapshots vẫn phải được resolve và khóa trước thực thi. Chưa sinh ảnh, tuning hoặc huấn luyện.
@@ -16,8 +16,8 @@ E1 và E2 là hai module bổ sung dữ liệu cho hai nhóm thiếu ảnh khác
 Nguồn có thẩm quyền:
 
 - [Markdown tổng thể](../GeoLocation_Benchmark__E0_E1E2_E3_Implementation_Ready.md), Section IV và VII.1.
-- [Common Spec v1.3](00_common.md): fixed split, singleton, shared pools/budgets/strength, classifier/runtime, metrics, reproducibility, checkpoint/resume, verified reuse và artifact locking.
-- [E0 Spec v1.1](01_E0_original.md): định nghĩa real training pool chuẩn và artifact identity để các condition dùng chung.
+- [Common Spec v1.4](00_common.md): fixed split, singleton, shared pools/budgets/strength, classifier/runtime, metrics, reproducibility, checkpoint/resume, tuning isolation và artifact locking.
+- [E0 Spec v1.2](01_E0_original.md): định nghĩa real training pool chuẩn và artifact identity để các condition dùng chung.
 
 Các cấu hình dùng chung được kế thừa nguyên vẹn, không có E1E2 classifier override. Chỉ ba cơ chế được phép kế thừa từ repository cũ theo Common Spec; không import DA-Fusion configuration, QC thresholds, encoding defaults hoặc generation policy cũ.
 
@@ -203,7 +203,7 @@ T_tuning(s) = cùng E0 real pool + cùng frozen E1 pool + E2 tail pool(s)
 
 Mỗi pool dùng cùng per-class targets, source eligibility, prompt, non-strength settings và QC policy. Không train một classifier chỉ trên tail rồi gọi score đó là kết quả hybrid baseline. Tuning classifier vẫn dùng toàn bộ label space và shared runtime/initialization/preprocessing/checkpoint policy của Common Spec, bao gồm center letterbox `896 × 384`; không có classifier settings riêng để chạy search nhanh hơn.
 
-Tuning namespace/provenance tách khỏi official bindings. Search có 3 strengths × 3 common seeds = **9 candidate classifier runs**; cả ba runs ở selected strength được phép verified reuse làm ba official E1E2 identities theo mục 6.4 và Common Spec mục 9.3. Unselected runs không là official results; không đếm selected executions hai lần.
+Tuning namespace/provenance tách khỏi official runs. Search có 3 strengths × independent tuning seed `2027` = **3 full 20-epoch classifier runs**, cùng shared trainer và pristine initialization 2027. Cả ba tuning checkpoints chỉ dùng validation, không evaluate test và không trở thành official checkpoints. Official E1E2 train độc lập đủ seeds `[42,123,2026]` sau selection, cùng selected candidate pool.
 
 ### 6.2. Metric và checkpoint selection
 
@@ -218,26 +218,26 @@ F1 từng lớp lấy từ confusion counts trên **toàn validation split**, kh
 
 Checkpoint của mỗi tuning classifier vẫn được chọn bằng **overall Validation Macro F1** và earliest-epoch tie-break của Common Spec. Từ checkpoint đó lấy Tail Macro F1 để so sánh strength. Không đổi thành chọn epoch tốt nhất theo tail metric, vì như vậy sẽ override common checkpoint policy.
 
-D10 đã xác nhận dùng cả ba common training seeds `[42,123,2026]` cho mỗi strength. `score(s) = mean(Validation Tail Macro F1(s, seed))` qua đúng ba seeds, tại common best checkpoint của từng run. Chọn strength có mean cao nhất; hòa chính xác ở giá trị chưa làm tròn thì chọn strength nhỏ hơn. Không dùng test, pooled predictions hoặc chọn seed tốt nhất. Nếu `C_tail_val` rỗng hoặc chưa hoàn tất đủ 9 required runs, dừng thay vì chọn mặc định hoặc tính mean trên subset.
+D10 revision ngày 2026-11-30 dùng một tuning seed `2027` cho cả ba strengths. `score(s) = Validation Tail Macro F1(s,2027)` tại overall-validation-best checkpoint của run đó; chọn raw score cao nhất, exact tie chọn strength nhỏ hơn. Không dùng mean qua official seeds, test hoặc pooled predictions. Nếu `C_tail_val` rỗng hoặc chưa hoàn tất đủ ba required runs, chặn selection.
 
 ### 6.3. Lock selected strength và official transition
 
 Sau khi đủ bằng chứng theo tuning protocol đã xác nhận:
 
-1. Lưu score từng candidate/run, selected checkpoint hashes, evaluated tail class IDs/support và aggregation/tie-break rule.
+1. Xác minh full config/model/runtime/source/protocol/init lineage, checkpoint model/optimizer/RNG, đủ 20-epoch traversal/steps, best/last/history và shared-pool/per-class fairness; lưu raw score từng run, checkpoint hashes, tail class IDs/support và tie-break rule.
 2. Chọn duy nhất `s*` theo validation protocol đã khóa, lưu selection artifact với candidate pool/config hashes.
 3. Khóa selected strength và tham chiếu **nguyên E2 candidate pool đã đánh giá** ở `s*` làm official tail pool; không regenerate một pool khác sau khi biết winner.
-4. Publish hybrid pool lock cho `R + A_E1 + A_E2(s*)`, xác minh và bind cả ba selected-strength executions làm official E1E2 runs theo mục 6.4; nếu không thể reuse đầy đủ, ghi lý do và chạy fresh cả ba từ shared initial states, không fine-tune tiếp tuning checkpoints.
+4. Publish hybrid pool lock cho `R + A_E1 + A_E2(s*)`, rồi train ba official E1E2 runs độc lập từ pristine initialization seeds `[42,123,2026]`; không load trained tuning weights.
 
 Selected strength được reuse cho E3-A1–A4 và A2 reference generation, không chọn lại theo variant/training seed. Tuning protocol hoặc generation policy đổi sau khi đã quan sát scores phải có version mới và ghi đầy đủ; không ghi đè search history hoặc pool lock cũ.
 
-### 6.4. Verified reuse và official binding
+### 6.4. Tuning isolation và official transition
 
-Áp Common Spec mục 9.3: xác minh candidate/official membership và canonical manifest hash giống nhau, cùng shared config/environment/code/model, seed/initial state, full schedule/traversal/steps và common best-checkpoint selection, chưa evaluate test. Candidate hybrid manifest phải được freeze trước tuning và có thể được tham chiếu nguyên vẹn sau selection; không thêm phase/selection columns vào manifest để làm đổi membership hash.
+Áp Common Spec mục 9.3: ba candidate runs dùng cùng seed/init 2027, shared runtime/config/model và real/E1/budgets; khác biệt được phép chỉ là strength và candidate synthetic membership. Candidate manifests được freeze trước tuning; selected pool tham chiếu nguyên canonical manifest bytes, không thêm phase/selection columns hoặc regenerate sau winner.
 
-Mỗi `runs/E1E2/seed_<seed>/official_binding.json` tham chiếu immutable source run và checkpoint/history hashes, kèm selected-strength lock, official pool lock, verification evidence. Không sửa candidate checkpoint identity hoặc giả lập một lần training mới. Selection hash chỉ nằm ở binding downstream, không ghi ngược vào candidate run/config đã khóa; candidate dependencies vì vậy không tạo vòng với selection.
+Protocol `tuning/E2/protocol.json` có `schema_version: 2`, `seeds: [2027]` và đúng ba runs. Selection outputs là `tuning/E2/selection/selected_strength.json` và `selection_lock.json`; JSON lưu `protocol_version: 2`, `tuning_seed: 2027`, raw `scores` per strength và ba `runs` references. Selection phụ thuộc verified candidate evidence; không ghi selection hash ngược vào tuning checkpoints.
 
-Bind cả ba seeds như một bộ, mỗi official identity đúng một execution. Official metadata phải phân biệt `reused` với `fresh` và lưu source identity. Nếu verification thất bại, không tiếp tục test hoặc chọn rerun seed theo score; dùng fresh-three-seed path ở Common Spec. Khi reuse đủ ba runs, tổng benchmark cần 24 unique training executions: 9 search + 15 official E0/E3 executions; 18 official identities vẫn giữ nguyên, 6 unselected executions là overhead tuning. Retry/failure không đổi run accounting này.
+Official E1E2 gồm ba independent full runs từ initialization 42/123/2026 sau selection và selected-pool freeze. Mọi tuning checkpoint vẫn validation-only, kể cả winner. Benchmark có **3 tuning + 18 official = 21 executions**, không tính retries; không có tuning promotion, checkpoint reuse hoặc official binding sidecar.
 
 ## 7. Official E1E2 classifier execution
 
@@ -287,7 +287,7 @@ Shared runtime không phụ thuộc selected-strength lock; phải khóa trướ
 | Per-class tail budgets | E2 candidates và E3-A1–A4 | Cùng targets theo locked `n_train`, cùng singleton exception |
 | Selected strength | Official E2, E3-A1–A4, A2 references | Một scalar `s*` và một selection lock |
 | Selected E2 pool | Ba official E1E2 seeds | Reuse đúng pool candidate đã đánh giá, không sinh theo training seed |
-| Selected-strength classifier runs | Ba official E1E2 identities | Verified reuse cả ba executions, immutable source evidence và official bindings theo mục 6.4 |
+| Tuning classifier evidence | Selection only | Ba seed-2027 runs validation-only; official E1E2 train độc lập theo mục 6.4 |
 | Official E1E2 results | E3 Base comparison | Reuse nguyên per-seed results và checkpoint identities; không thêm A0 |
 
 E2 synthetic files không được coi là CADS references hoặc synthetic pool của A1/A2/A3. Các E3 variants sinh outputs theo method của chúng nhưng giữ shared budgets/settings/strength đã khóa. Cached A2 bank/confusers và pool identity A3/A4 tiếp tục theo Common Spec, không được E1E2 định nghĩa lại.
@@ -304,14 +304,12 @@ Các đường dẫn sau tính từ một benchmark-version artifact root, là o
 | `augmentation/E2/config.json` | Resolved non-strength SD/VAE/tokenizer/scheduler/precision/prompt/encoding/QC config và model snapshots |
 | `augmentation/E2/strength_<s>/candidates.jsonl` | Generation ledger theo strength, actual schedule, source/seed/output/QC history |
 | `pools/E2/strength_<s>/manifest.csv`, `pool.json`, `pool_lock.json` | Frozen candidate tail pool, quota audit và dependencies riêng của candidate |
-| `pools/E1E2/candidates/strength_<s>/manifest.csv`, `pool.json`, `pool_lock.json` | Frozen hybrid membership cho từng strength trước tuning; official selected pool tham chiếu chính canonical manifest này để verified reuse |
-| `tuning/E2/protocol.json` | Confirmed tuning seeds/aggregation/tie-break, fixed configs/manifests/support sets; khóa trước search |
-| `tuning/E2/strength_<s>/seed_<seed>/` | Immutable candidate execution evidence cho cả ba common seeds; config/metadata/history/LR/best/last/validation metrics, không final-test outputs trong tuning namespace |
-| `tuning/E2/results.json` | Full-precision per-run/per-candidate scores, checkpoint refs, status và selection evidence |
-| `tuning/E2/selected_strength.json`, `selection_lock.json` | `s*`, protocol/results/candidate hashes và lý do selection theo rule đã khóa |
+| `pools/E1E2/candidates/strength_<s>/manifest.csv`, `pool.json`, `pool_lock.json` | Frozen hybrid membership cho từng strength trước tuning; official selected pool tham chiếu chính canonical manifest này để giữ chính xác selected-pool membership |
+| `tuning/E2/protocol.json`, `lock.json` | Schema 2, strengths `[0.25,0.35,0.50]`, seeds `[2027]`, ba runs, shared dependencies và tie-break; khóa trước search |
+| `tuning/E2/strength_<s>/seed_2027/` | Ba immutable full-run candidates: config/metadata/history/LR/best/last/validation metrics và checkpoint lock; không final-test outputs |
+| `tuning/E2/selection/selected_strength.json`, `selection_lock.json` | `s*`, `protocol_version: 2`, `tuning_seed: 2027`, raw per-strength `scores`, ba `runs`, protocol/candidate hashes và tie-break evidence |
 | `pools/E1E2/manifest.csv`, `pool.json`, `pool_lock.json` | Official union membership và explicit references đến E0/E1/selected E2/selection locks |
 | `runs/E1E2/seed_<seed>/` | Ba official classifier runs với artifacts theo mục 9.2 |
-| `runs/E1E2/seed_<seed>/official_binding.json` | Nếu reuse: source run/artifact hashes, verification evidence, selection/pool locks và official identity; không nhân đôi physical execution |
 
 ### 9.1. Manifest và QC records
 
@@ -321,7 +319,7 @@ Pool descriptor lưu total/per-class counts, required/accepted/rejected/incomple
 
 ### 9.2. Official run artifacts
 
-Mỗi official run có `config.yaml`, `run_metadata.json`, `history.csv`, `lr_steps.csv`, `best_checkpoint.pt`, `last_checkpoint.pt`, `metrics.json` và `checkpoint_lock.json`, cùng vai trò/schema kế thừa Common Spec và E0 artifact contract. Với reused run, các training artifacts có thể được tham chiếu bằng hash qua official binding thay vì sao chép/ghi đè source evidence; final-test metrics được lưu dưới official namespace. Thay condition/pool identity bằng E1E2 ở official metadata/binding; không sửa original candidate identity và không kế thừa E0 restriction “chỉ real”.
+Mỗi official run có `config.yaml`, `run_metadata.json`, `history.csv`, `lr_steps.csv`, `best_checkpoint.pt`, `last_checkpoint.pt`, `metrics.json` và `checkpoint_lock.json`, kế thừa Common Spec và E0 artifact contract. Cả ba E1E2 official runs tự thực hiện full training từ official initializations và có checkpoint lineage riêng; tuning artifacts giữ nguyên validation-only, không được dùng làm official training/evaluation artifacts.
 
 Metadata phân biệt actual real, traditional, final synthetic và reference counts trong training; reference count phải bằng 0. Lưu selected strength/selection hash, shared E1 hash, selected E2 hash, hybrid membership hash, initial-state hash và common dependencies. Validation-at-best và final-test được ghi riêng; final-test chưa evaluate thì `null`.
 
@@ -343,8 +341,8 @@ Các tiêu chí sau là hợp đồng cho triển khai sau này, chưa phải b�
 | HYB-AC08 | QC được xác nhận và khóa trước generation; invalid/holdout-colliding/incomplete outputs không thể vào frozen pool | QC config/version, read-back hashes, collision/shortage audit |
 | HYB-AC09 | Tuning chỉ thay strength trong grid, dùng cùng E0/E1, quotas và classifier runtime | Candidate config comparisons, protocol lock và manifests |
 | HYB-AC10 | Strength selection theo Tail Macro F1 trên real validation với common support/checkpoint policy | Tuning validation outputs, evaluated tail IDs, scores và selection evidence |
-| HYB-AC11 | Đủ 9 tuning runs, select theo mean Validation Tail Macro F1 qua ba common seeds, tie-break strength nhỏ hơn; không dùng test | Confirmed D10, full-precision protocol/results và candidate checkpoint identities |
-| HYB-AC12 | Official pool reuse đúng selected candidate; reused executions được verified/bind đủ ba seeds hoặc cả ba official runs là fresh | Pool/selection/run locks, official bindings, verification evidence và initial-state identities |
+| HYB-AC11 | Đủ ba full seed-2027 tuning runs, select bằng raw Validation Tail Macro F1 tại overall-best checkpoint, exact tie strength nhỏ hơn; không test tuning | D10 revision, schema-2 protocol, complete checkpoint lineage/fairness và selection lock |
+| HYB-AC12 | Official pool đúng selected candidate; cả ba official E1E2 seeds train độc lập sau selection, tổng benchmark 21 executions | Pool/selection/run locks, official initialization/checkpoint lineage và tuning test-isolation evidence |
 | HYB-AC13 | Official classifier config/checkpoint/resume/evaluation kế thừa Common Spec, không mixing/rebalancing thêm | Shared runtime hash, per-epoch traversal/step/history logs và outputs |
 | HYB-AC14 | E1E2 official results là Base dùng lại cho E3; không thêm E2-only/A0 runs | Official matrix và ablation result references |
 | HYB-AC15 | Tail budgets/selected strength được reuse và không thay sau khi biết scores | Locked per-class targets, selected-strength dependencies và version history |
@@ -441,14 +439,14 @@ Các duplicate checks phụ thuộc accepted membership nên phải xử lý/com
 
 ### 11.11. D10 — Strength selection
 
-**CONFIRMED — revised:** tuning dùng đủ common seeds `[42,123,2026]` ở mỗi strength trong `{0.25,0.35,0.50}`, tổng cộng **9 candidate classifier runs**. Dùng nguyên full common training schedule/runtime và paired initial state theo seed. Từng run chọn best checkpoint theo overall Validation Macro F1 của Common Spec, rồi lấy Validation Tail Macro F1 chưa làm tròn tại checkpoint đó.
+**CONFIRMED — revision 2026-11-30:** strengths `{0.25,0.35,0.50}` dùng một independent tuning seed **2027**, tổng **3 candidate classifier runs**. Mỗi run train đủ 20 epochs qua shared trainer và cùng pristine initialization 2027. Best checkpoint được chọn bằng overall Validation Macro F1, exact tie lấy earliest epoch; strength score là raw Validation Tail Macro F1 tại chính best checkpoint đó.
 
-`score(s) = (TailF1(s,42) + TailF1(s,123) + TailF1(s,2026))/3`. Chọn strength có mean lớn nhất; hòa chính xác ở giá trị chưa làm tròn thì chọn strength nhỏ hơn. Báo đầy đủ per-seed values, mean và sample std để truy vết; std không phải selection metric hoặc tie-break. Không chọn seed, không pooled-prediction scoring, không test-based selection. Chưa đủ 9 completed runs hoặc score không evaluable thì không chọn winner; resume failed run đúng identity, không thay seed.
+`score(s) = TailF1(s,2027)`. Chọn raw score lớn nhất; exact tie chọn strength nhỏ hơn. Không average qua official seeds, thay seed hoặc dùng test. Thiếu một candidate, invalid/non-evaluable score, sai checkpoint/init/protocol/runtime/fairness lineage đều chặn selection.
 
-Cho phép verified reuse cả ba completed executions tại `s*` làm official E1E2 theo mục 6.4/Common Spec mục 9.3; không train tiếp từ tuning weights, không ghi đè source artifacts và không đếm hai lần. Không thể verify đủ bộ thì fresh cả ba official runs từ shared initial states, ghi rõ accounting thực tế. **Lý do:** selection phản ánh mean qua common seeds, tận dụng execution đã tương thích và vẫn giữ nguyên official matrix/research questions.
+Khóa strength trước mọi official augmented run. Cả sáu official conditions đều train độc lập đủ seeds `[42,123,2026]`; tuning checkpoints luôn validation-only, không promote hoặc tiếp tục train làm official model. Tổng **3 + 18 = 21 executions**, không tính retries. Shared real/E1/selected-E2 pools, A3/A4 pool và Base report alias vẫn được dùng lại.
 
 ### 11.12. Decision record và materialization
 
-Theo xác nhận của người dùng ngày 2026-11-26: **D01, D03–D08 CONFIRMED as proposed; D02, D09, D10 CONFIRMED with revisions** trong v1.2. Không còn pending design decision trong D01–D10. Mọi resolved config phải phản ánh các giá trị này và liên kết spec/Common Spec versions tương ứng.
+D01, D03–D08 giữ confirmed values; D02/D09 giữ confirmed revisions. **D10 được người dùng thay bằng single-seed-2027 protocol ngày 2026-11-30 trong v1.3**, thay thế mọi three-seed search/promotion policy trước đó. Không còn pending design decision trong D01–D10; resolved config và artifact locks phải ghi đúng versions hiện hành.
 
 Model revision, file hashes, backend versions và cụ thể hóa API-compatible coordinate/RNG conventions vẫn phải được materialize trước thực thi; đây là artifact identity/numerical realization, không cho phép đổi confirmed policy hoặc dùng kết quả experiments để chọn settings. Các thay đổi chính sách về sau phải có version/decision record mới. Spec này không tự chứng minh code hoặc experiments đã hoàn tất; xem tasks.md.
