@@ -197,7 +197,7 @@ def _verify_publication_readiness(root, fingerprint, dataset_root, *, _pending=N
                 or storage['free_inodes'] < storage['required_inodes']
                 or not isinstance(storage.get('model_cache_paths'), list) or not storage['model_cache_paths']
                 or any(not isinstance(path, str) or not path for path in storage['model_cache_paths'])
-                or any(storage.get(key) is not True for key in ('quota_ok', 'compute_visible', 'atomic_publication', 'single_writer'))):
+                or any(storage.get(key) is not True for key in ('compute_visible', 'atomic_publication', 'single_writer'))):
             raise ValueError('V02 storage evidence incomplete')
         v04 = records['V04']
         checks = v04.get('checks')

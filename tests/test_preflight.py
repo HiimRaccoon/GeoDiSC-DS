@@ -1,4 +1,4 @@
-﻿import pytest
+import pytest
 from geobench.preflight import validate_profile, readiness_by_role
 
 
@@ -196,3 +196,9 @@ def test_snapshot_accepts_only_symlinks_inside_explicit_cache(tmp_path):
     desc={'repository':'example/model','revision':'a'*40,'files':{'weights':hashlib.sha256(b'weights').hexdigest()}}
     assert verify_snapshot(snap,desc,cache_root=cache)['files']==desc['files']
     with pytest.raises(ValueError): verify_snapshot(snap,desc,cache_root=snap)
+def test_storage_gate_does_not_require_operator_waived_quota_inspection():
+    from geobench.preflight import CONFORMANCE_CHECKS
+    assert CONFORMANCE_CHECKS['V02'] == {
+        'storage_bytes_inodes_available', 'compute_visibility',
+        'atomic_publication', 'exclusive_ownership',
+    }

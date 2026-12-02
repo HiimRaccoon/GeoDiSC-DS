@@ -67,7 +67,8 @@ def test_prepare_data_rejects_unverified_inventory(tmp_path):
     assert not (tmp_path / 'artifacts' / 'splits' / 'lock.json').exists()
 
 
-def test_fixture_data_publication_has_locked_manifests(tmp_path, monkeypatch):
+@pytest.mark.parametrize('quota_status', [None, False, True])
+def test_fixture_data_publication_has_locked_manifests(tmp_path, monkeypatch, quota_status):
     import geobench.data as data
     import geobench.artifacts as artifacts
     import json
@@ -93,6 +94,10 @@ def test_fixture_data_publication_has_locked_manifests(tmp_path, monkeypatch):
             record.update(ssh_target='user@fixture.invalid:22', login_host='login.fixture.invalid', workspace='/fixture/workspace/')
         if name == 'V02':
             record.update(free_bytes=1000, free_inodes=100, required_bytes=500, required_inodes=50, model_cache_paths=['/fixture/cache'], quota_ok=True, compute_visible=True, atomic_publication=True, single_writer=True)
+            record.pop('quota_ok')
+            record['quota_check'] = 'not_required_by_operator'
+            if quota_status is not None:
+                record['quota_ok'] = quota_status
         if name == 'V04':
             record['checks'] = dict.fromkeys(['readable', 'file_hashes', 'pixel_hashes', 'duplicate_labels', 'quotas', 'leakage'], True)
         (stage / (name + '.json')).write_text(json.dumps(record))

@@ -208,7 +208,7 @@ ROLE_REQUIREMENTS = {
 
 CONFORMANCE_CHECKS = {
     'V01':{'private_site_matches','dataset_path_verified','separate_code_checkout'},
-    'V02':{'quota_bytes_inodes_verified','compute_visibility','atomic_publication','exclusive_ownership'},
+    'V02':{'storage_bytes_inodes_available','compute_visibility','atomic_publication','exclusive_ownership'},
     'V03':{'account_partition_qos_verified','maximum_walltime_verified','array_limits_verified','cpu_memory_verified'},
     'V04':{'inventory_49997_124','decoder_locked','file_pixel_hashes_verified','duplicates_split_supports_verified'},
     'V05':{'environment_exports_locked','cuda_driver_compatible','determinism_verified','base_model_snapshots_verified'},

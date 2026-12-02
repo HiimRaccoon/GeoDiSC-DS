@@ -1,5 +1,7 @@
 # GeoLocation Geo-DiSC-DS Implementation Plan
 
+> **Operator update (2026-12-02):** Storage quota inspection is not required and must not be claimed as verified. V02 checks available bytes/inodes, estimated output requirements, compute visibility, atomic publication and exclusive ownership. Record quota inspection as not performed. Dataset split quotas and augmentation budgets are unchanged. Submit independent ready jobs concurrently; retain only actual data/runtime/model dependencies.
+
 > **Workflow:** Implement T01–T11 in dependency order or interleave independent work; complete local fixture and integration tests before deployment. Independent UIT deployment verification is authorized. DINOv3-dependent stages stay pending while gated access is awaiting approval; full scientific execution requires separate approval.
 
 **Goal:** Xây benchmark tái lập được cho E0, E1E2 và E3-A1–A4, chạy trên UIT Slurm và xuất đầy đủ evidence/results theo các specs đã chốt.
@@ -169,7 +171,7 @@ Preflight ở đây là deployment work được người dùng yêu cầu, khô
 2. Load `slurm/slurm/25.05`, xem version và read-only scheduler state: `sinfo`, `scontrol show partition normal`, `sacctmgr show qos`, `sacctmgr show assoc user=<PRIVATE_ACCOUNT> account=uit`. Nếu association limits bị ẩn thì cần site/admin confirmation, không đoán.
 3. Validate `account=uit`, partition/QoS/GRES compatibility, available H200 MIG profiles, CPU/host RAM requests, job/array/concurrency limits và effective maximum walltime.
 4. Revalidate **previously observed 3-day QoS limit**. Nếu effective maximum đúng 3 ngày, long-running jobs request `--time=3-00:00:00`; nếu khác, request đúng maximum được phép. Không hard-code 24h/48h ngắn hơn và không dùng unlimited giả khi chưa được phép. Effective limit phải xét cả account/partition/QoS rules, không chỉ một field. [Slurm QOS reference](https://slurm.schedmd.com/qos.html)
-5. Verify quota/free capacity/inodes và new artifact/cache roots; estimate storage từ measured output sizes, generated/reference counts và checkpoints/traces, không xóa old artifacts để lấy chỗ.
+5. Verify free capacity/inodes và new artifact/cache roots; estimate storage từ measured output sizes, generated/reference counts và checkpoints/traces, không xóa old artifacts để lấy chỗ.
 6. Validate shared filesystem atomic publication/ownership behavior và paths nhìn thấy từ compute node. Persistent `/datastore` là authority; node-local scratch chỉ là cache tùy chọn, không được giữ bản checkpoint/log duy nhất.
 
 ### 3.2. Isolated GPU readiness probes
@@ -190,7 +192,7 @@ Lưu versioned locked preflight/probe receipts và logs cùng frozen environment
 | Requirement | Chưa được xác minh | Gate / owner task |
 |---|---|---|
 | UIT profile/site | Partition/QoS/GRES compatibility, CPU/RAM, concurrency, effective max walltime | Tasks 4/10, trước submit thực |
-| Persistent storage | Final artifact root/quota/inodes/cache paths và atomic write semantics | Tasks 1/4, trước publication |
+| Persistent storage | Final artifact root/free capacity/inodes/cache paths và atomic write semantics | Tasks 1/4, trước publication |
 | Environment | Actual Python/PyTorch/CUDA/library versions, API compatibility và deterministic operations | Tasks 4/6/7, trước shared runtime freeze |
 | SD1.5 | Concrete base repository/revision/weights/tokenizer/VAE/scheduler config hashes, access/cache | Tasks 4/5, trước generation |
 | E3 V01 | DINOv3 revision `5931719e67bbdb9737e363e781fb0c67687896bc` đã resolve, weights/config/official processor contents và input shape chưa verified | Tasks 4/8, trước extraction |
