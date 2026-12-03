@@ -65,6 +65,19 @@ def test_environment_and_storage_inspection_records_actual_observations(tmp_path
     assert storage['free_bytes'] > 0 and storage['status'] == 'observed'
 
 
+def test_environment_resolves_pillow_distribution_to_its_real_import():
+    import importlib.metadata
+    import importlib.util
+    from geobench.preflight import inspect_environment
+    packages = inspect_environment(['Pillow'])['packages']
+    assert set(packages) == {'Pillow'}
+    assert packages['Pillow'] == {
+        'status': 'observed',
+        'version': importlib.metadata.version('Pillow'),
+        'origin': importlib.util.find_spec('PIL').origin,
+    }
+
+
 def test_probe_delegates_only_to_shared_provider(tmp_path, monkeypatch):
     import types
     import geobench.preflight as preflight

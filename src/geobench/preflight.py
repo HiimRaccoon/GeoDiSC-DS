@@ -165,7 +165,8 @@ def inspect_environment(packages):
         except importlib.metadata.PackageNotFoundError:
             version = None
         try:
-            spec = importlib.util.find_spec(name)
+            # Distribution names can differ from their import names.
+            spec = importlib.util.find_spec({'Pillow': 'PIL'}.get(name, name))
             origin = spec.origin if spec else None
         except (ValueError, ImportError, ModuleNotFoundError):
             origin = None
