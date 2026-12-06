@@ -1723,3 +1723,6 @@ Các parameter này không thay đổi giữa E2 và các E3 ablations. Final di
 | **E3-A2** | DINOv3 ViT-B/16 + Top-1 confuser + CCFG `τ=0.8`, `α=0.8`, dynamic `τ` |
 | **E3-A3** | Geo-preservation constraints/prompt |
 | **E3-A4** | Real-synthetic Mixup, 50% batches/epoch |
+## Supplement authorized on 2026-12-06
+
+The user authorized three official E1E2 runs at selected strength 0.35 and three separate E1-only runs with seeds 42/123/2026. See [the auxiliary E1-only protocol](AUXILIARY_E1_ONLY.md). E1-only leaves every class below 20 real training images unchanged, uses only frozen E1 additions for the medium group, and reuses the shared classifier/trainer. This supplement does not change the main six-condition/21-execution protocol or authorize E3 execution.

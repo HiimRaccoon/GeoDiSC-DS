@@ -458,3 +458,6 @@ Tasks can be interleaved when their code interfaces are available. Actual model 
 ## 9. Completion and handoff
 
 Implementation completion for this revision requires the production changes, new review follow-ups, required local tests and final-source full regression. Deployment verification separately requires actual UIT environment/resources/data/models/processor/recovery/shared-code evidence. Scientific completion requires separately approved 3 validation-only tuning executions,18 independent official evaluations and verified final reports, including all-pool duplicate diagnostics. Preserve all other confirmed research settings; missing deployment evidence never becomes a fabricated pass.
+## Supplement authorized on 2026-12-06
+
+The user authorized three official E1E2 runs at selected strength 0.35 and three separate E1-only runs with seeds 42/123/2026. See [the auxiliary E1-only protocol](AUXILIARY_E1_ONLY.md). E1-only leaves every class below 20 real training images unchanged, uses only frozen E1 additions for the medium group, and reuses the shared classifier/trainer. This supplement does not change the main six-condition/21-execution protocol or authorize E3 execution.
