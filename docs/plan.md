@@ -1,18 +1,42 @@
 # GeoLocation Geo-DiSC-DS Implementation Plan
 
+> **Approved amendment (2026-12-13):** Official A3/A4 now mean `E3-A3-TI` / `E3-A4-TI`; historical `E3-A3` is immutable supplementary **A3-manual**. E0, E1-only, E1E2, A1/A2 and their prompts/results remain unchanged. The user approved the fixed TI recipe and UIT TI preparation/fitting/freeze/generation, with no pilot sweep. All E3 classifier jobs remain cancelled and are not authorized for submission. See [approved TI contract](research/A3_TI_DESIGN.md) and [current tasks](tasks.md). Earlier execution authorizations/status statements below are historical where superseded; approval alone supplies no new implementation or runtime evidence.
+
+
 > **Operator update (2026-12-02):** Storage quota inspection is not required and must not be claimed as verified. V02 checks available bytes/inodes, estimated output requirements, compute visibility, atomic publication and exclusive ownership. Record quota inspection as not performed. Dataset split quotas and augmentation budgets are unchanged. Submit independent ready jobs concurrently; retain only actual data/runtime/model dependencies.
 
 > **Workflow:** Implement T01–T11 in dependency order or interleave independent work; complete local fixture and integration tests before deployment. Independent UIT deployment verification is authorized. DINOv3-dependent stages stay pending while gated access is awaiting approval; full scientific execution requires separate approval.
 
-**Goal:** Xây benchmark tái lập được cho E0, E1E2 và E3-A1–A4, chạy trên UIT Slurm và xuất đầy đủ evidence/results theo các specs đã chốt.
+**Goal:** Xây benchmark tái lập được cho E0, E1E2 và E3-A1/A2/A3-TI/A4-TI, chạy trên UIT Slurm và xuất đầy đủ evidence/results theo các specs đã chốt.
 
-**Architecture:** Một Python package, một CLI và các modules theo trách nhiệm; không xây workflow engine hoặc dịch vụ. CLI dùng cùng manifests/configs trên local fixtures và UIT; Slurm chỉ cấp tài nguyên/thực thi, còn artifact identities/locks quyết định dữ liệu hoặc run đã hoàn tất. Một sampling loop diffusion dùng chung cho E2/CADS/CCFG/Geo, một classifier trainer dùng chung với Mixup hook riêng A4.
+**Architecture:** Frozen core: một Python package, một CLI và các modules theo trách nhiệm; không xây workflow engine hoặc dịch vụ. CLI dùng cùng manifests/configs trên local fixtures và UIT; Slurm chỉ cấp tài nguyên/thực thi, còn artifact identities/locks quyết định dữ liệu hoặc run đã hoàn tất. Một sampling loop diffusion dùng chung cho E2/CADS/CCFG/Geo, một classifier trainer dùng chung với Mixup hook riêng A4.
 
 **Tech Stack:** Python trong môi trường UIT đã xác minh; PyTorch/torchvision, diffusers, transformers/Hugging Face Hub, NumPy, Pillow, PyYAML và pytest. Dùng Python standard library cho CLI, CSV/JSON/JSONL, hashing và filesystem publication; Slurm 25.05 qua Bash. Khóa **actual compatible versions**, không tự nâng shared environment hoặc chọn package versions theo scores.
 
-**Spec:** [Master Markdown](GeoLocation_Benchmark__E0_E1E2_E3_Implementation_Ready.md), [Common v1.4](specs/00_common.md), [E0 v1.2](specs/01_E0_original.md), [E1E2 v1.3](specs/02_E1E2_hybrid_baseline.md), [E3 v1.2](specs/03_E3_geodisc_ds.md), [Evaluation v1.2](specs/04_evaluation.md).
+**Spec:** [Master Markdown](GeoLocation_Benchmark__E0_E1E2_E3_Implementation_Ready.md), [Common v1.5](specs/00_common.md), [E0 v1.2](specs/01_E0_original.md), [E1E2 v1.3](specs/02_E1E2_hybrid_baseline.md), [E3 v1.3](specs/03_E3_geodisc_ds.md), [Evaluation v1.3](specs/04_evaluation.md).
 
-**Status:** The 2026-11-30 protocol and review follow-ups passed the final-source regression: **351 tests**, with evidence in `tasks.md`. The historical base at `6f8a070` had 219 tests. Deployment verification and scientific execution remain separate and require actual evidence. Subsequent deployment authorization permits independent CPU/GPU smoke and verification only; scientific benchmark runs remain separately gated.
+**Historical frozen-core status:** The 2026-11-30 protocol and review follow-ups passed the final-source regression: **351 tests**, with evidence in `tasks.md`. The historical base at `6f8a070` had 219 tests. Deployment verification and scientific execution remain separate and require actual evidence. Subsequent deployment authorization permits independent CPU/GPU smoke and verification only; scientific benchmark runs remain separately gated.
+
+## Approved A3-TI amendment: implementation and UIT dependency plan
+
+The user approved the fixed recipe in [A3_TI_DESIGN.md](research/A3_TI_DESIGN.md), with no pilot sweep. T01–T11 below describe the frozen historical implementation; their earlier test counts do not verify this extension. Official A3/A4 become E3-A3-TI/E3-A4-TI. Preserve A3-manual supplementary artifacts and every unchanged E0/E1-only/E1E2/A1/A2 prompt/configuration/result. All E3 classifier jobs remain cancelled; no classifier submission or resubmission is authorized by this amendment.
+
+**Current implementation evidence:** the final-source UIT CPU suite passed 463 tests in 170.52 seconds, including tiny installed CLIP/U-Net CPU gradient-checkpointing integration without downloads/GPU, deterministic recovery, final bundle audits and reporting checks. TI01?TI06 are implementation gates only. Actual country/bundle/pool artifacts and TI07/TI08/G-TI remain open; deployment/submission evidence is recorded separately in tasks.md.
+
+| Step | Files / inputs | Completion criterion and downstream dependency |
+|---|---|---|
+| TI01 — Protocol and required corpus | `experiments/a3_ti.py`, `configs/textual_inversion.json`; locked train/counts, pinned SD1.5, selected strength 0.35, frozen bank/confusers | Validate the fixed approved settings, derive eligible targets `n_train<20,n_original>1` union frozen confusers, reject non-real/holdout sources and freeze schema-1 protocol/source/token identities under `augmentation/E3/TI/protocol/` |
+| TI02 — Independent token optimizer | `experiments/textual_inversion.py`; TI01 protocol plus one country's original real train | One new 768-vector from `the`; pretrained/original/other token rows unchanged. AdamW LR 0.002/no scaling, betas .9/.999, eps 1e-8, wd .01; exactly 1,000 optimizer updates, microbatch 1/accumulation 4, mean of four per-image mean epsilon-MSE losses; constant/no warmup, FP32/no AMP/TF32, gradient checkpointing |
+| TI03 — Deterministic recovery | TI02 country state and fixed base seed 314159/country streams | Native reflection-pad /8, no resize/crop/flips; DDPM full-range uniform train timesteps and exact training text. At optimizer boundaries save embedding/optimizer/progress/sampler/cursor/RNG/exposure; interruption/resume matches uninterrupted embedding/optimizer/RNG, with deterministic replay of an incomplete accumulation group |
+| TI04 — Final bundle and token audit | All and only TI01 countries with valid TI02/TI03 final locks | Export update 1,000 only; verify complete country set/model/tokenizer/initializer/config/source/runtime lineage; token `<geo_042>` for class 42, country directory `42`. Freeze bundle under `augmentation/E3/TI/bundle/`, audit every registered training/positive/confuser/baseline prompt without truncation |
+| TI05 — Generation and A4 alias | TI04 bundle, unchanged real/E1/strength/bank/mining locks and frozen sampler API | Generate `augmentation/E3/A3-TI/` and `pools/E3-A3-TI/` using unchanged templates with target/confuser token substitution only; artifact baseline, CADS/CCFG, 0.35 strength, sampler/seed/attempt/quota/QC stay unchanged. `pools/E3-A4-TI/` binds exact canonical manifest/content and unchanged Mixup, with no generation |
+| TI06 — Local validation/review | TI01–TI05 production extension and meaningful fixtures | Verify train-only corpus, row isolation, DDPM/MSE/accumulation, exact update budget, deterministic recovery, bundle drift/coverage, token substitutions and A4 alias. Run focused checks and final-source regression; verify frozen `src/geobench/**` and `configs/methods.json` bytes remain unchanged. Record actual results, never inferred passes |
+| TI07 — UIT deployment and authorized submission | TI06 plus actual immutable site/model/runtime/resource/storage/recovery evidence | Stage isolated extension/config without changing historical runtime/spec locks, verify actual FP32/checkpointing/native-size path and safe update-boundary recovery. Freeze tasks, owner/intents/JobIDs and submit independent ready country fits through Slurm; freeze/generate only after actual output locks verify. Readiness is a technical check, not a pilot or score-based selection |
+| TI08 — Scientific artifact audit | Actual TI07 outputs | Verify all country final locks, complete bundle, token audits, generated quotas/provenance and exact A4-TI alias. Record update/exposure/runtime/memory separately from classifier compute. Keep all E3 classifier submissions stopped and preserve manual/unchanged controls |
+
+The public command family is `python -m experiments.a3_ti prepare-ti|train-token|freeze-embeddings|generate|status`; consult its current help for exact arguments. Each required country is an independent logical run with one writer, unpadded numeric directory `augmentation/E3/TI/countries/<id>/`, and final export after exactly 1,000 updates. Submit independent ready countries concurrently subject to verified site limits; bundle publication waits for every required final lock. Generation waits for the bundle and existing bank/mining dependencies. A4-TI aliases the new pool and retains the existing same-class Mixup policy. Preparing future classifier interfaces is allowed; executing them needs a new user instruction.
+
+The extension may reuse public frozen image/artifact/sampler/trainer APIs. It must not modify `src/geobench/**`, `configs/methods.json`, completed control artifacts, selected strength or legacy A3/A4 namespaces. New TI spec/config/source/runtime identities live in the extension artifacts. Existing immutable control spec/runtime hashes remain valid; updating these working documents is not permission to re-sign historical locks. [tasks.md](tasks.md) tracks TI01–TI08; all new acceptance items remain unchecked until their own evidence exists.
 
 ## Global Constraints
 
@@ -40,7 +64,7 @@
 
 ---
 
-## 1. Kiến trúc và module boundaries
+## 1. Kiến trúc và module boundaries (frozen core plus isolated TI extension)
 
 ### 1.1. Source layout dự kiến
 
@@ -50,6 +74,10 @@ configs/
   benchmark.json                 # Confirmed research settings từ specs
   methods.json                   # E1/E2/A1/A2/A3/A4 flags và parameters
   uit.json                       # Deployment inputs; không override research
+  textual_inversion.json         # Separate approved TI config; frozen methods.json unchanged
+experiments/
+  a3_ti.py                       # TI protocol, CLI, bundle, generation and alias orchestration
+  textual_inversion.py           # New-token fitting and deterministic update-boundary recovery
 src/geobench/
   __init__.py
   __main__.py                    # Entry point gọi CLI
@@ -88,7 +116,7 @@ tests/
   test_evaluation_reporting.py
 ```
 
-Đây là proposed implementation structure, chưa tạo files. Không nhân bản trainer cho từng condition hoặc sampler cho từng ablation. Dùng dict/Path/tensors và CSV/JSON contracts hiện có; không thêm registry/plugin framework, database, web UI, experiment-tracking service hoặc custom distributed scheduler.
+The core layout below records the historical implementation design; TI source/config paths above are the approved extension boundary. Actual implementation status and tests are tracked in tasks.md. Không nhân bản trainer cho từng condition hoặc sampler cho từng ablation. Dùng dict/Path/tensors và CSV/JSON contracts hiện có; không thêm registry/plugin framework, database, web UI, experiment-tracking service hoặc custom distributed scheduler.
 
 ### 1.2. Interfaces chốt cho implementation
 
@@ -163,7 +191,7 @@ Nếu compatible, reuse environment và khóa actual resolved package/code/model
 
 ## 3. Preflight và outstanding verification
 
-Preflight ở đây là deployment work được người dùng yêu cầu, không thêm classifier metric hoặc sửa confirmed research specs. Tất cả trạng thái dưới đây hiện **chưa chạy**.
+Preflight ở đây là deployment work được người dùng yêu cầu, không thêm classifier metric hoặc sửa confirmed research specs. The readiness steps below are the original planning procedure; current actual observations are tracked in tasks.md. No historical core receipt by itself verifies the new TI path.
 
 ### 3.1. Site/resource readiness
 
@@ -229,9 +257,12 @@ Job arrays dùng `SLURM_ARRAY_TASK_ID` để lookup frozen rows; task index khô
 | CADS reference bank | GPU, one bank writer | Selected strength/base config, real train/E2 final hashes | 124 × 20 bank lock |
 | A1 final generation | GPU, one pool writer | Selected base/strength, bank hash index | A1 final/hybrid pool locks; không cần DINO mining |
 | DINOv3 mining | GPU extraction + CPU cosine | Bank và verified model/processor | Feature/mining/confuser locks |
-| A2/A3 final generation | GPU, distinct pool writers | Same bank/mining cache, selected config; A3 token audit | A2/A3 pool locks |
-| A3→A4 binding | CPU | A3 canonical pool, confirmed Mixup config | A4 pool reference/identity |
-| E3 classifier runs, 4 × 3 | GPU arrays by ready pool | Own pool + shared init/runtime | 12 checkpoint locks |
+| A2 final generation | GPU, existing identity | Unchanged bank/mining cache and selected config | Preserve unchanged A2 pool |
+| TI country fitting | GPU, one writer/country | TI protocol + country original real train + pinned SD1.5 | Final 1,000-update country locks |
+| TI bundle/audit | CPU | All required final country locks | Complete final bundle + registered-token audit |
+| A3-TI generation | GPU, separate writer | Bundle + same real/E1/bank/mining/strength | New A3-TI pool lock |
+| A3-TI→A4-TI binding | CPU | Exact new A3-TI canonical pool, unchanged Mixup | A4-TI alias lock and same manifest hash |
+| E3 classifier runs, 4 × 3 (design only) | **Cancelled; no current submission authorization** | Own frozen pool + shared init/runtime + new user instruction | Future checkpoint evidence only if authorized |
 | Official evaluation | GPU inference + CPU metrics | Per-run independent official frozen best, fixed real splits | Evaluation locks |
 | Main/ablation reporting | CPU | All 18 official evaluations and frozen pools | Report lock plus final cross_variant_duplicates.json |
 
@@ -251,7 +282,7 @@ Training không checkpoint ở epoch 0 nếu signal đến trước epoch đầu
 
 ## 5. Complete benchmark protocol và accounting
 
-### 5.1. Official matrix — đúng 18 identities
+### 5.1. Official matrix — 18 design identities; cancelled E3 classifier scope remains closed
 
 | Condition | Seed 42 | Seed 123 | Seed 2026 | Count |
 |---|---|---|---|---:|
@@ -259,8 +290,8 @@ Training không checkpoint ở epoch 0 nếu signal đến trước epoch đầu
 | E1E2 = Base | E1E2/42 | E1E2/123 | E1E2/2026 | 3 |
 | E3-A1 | A1/42 | A1/123 | A1/2026 | 3 |
 | E3-A2 | A2/42 | A2/123 | A2/2026 | 3 |
-| E3-A3 | A3/42 | A3/123 | A3/2026 | 3 |
-| E3-A4 | A4/42 | A4/123 | A4/2026 | 3 |
+| E3-A3-TI | A3-TI/42 | A3-TI/123 | A3-TI/2026 | 3 |
+| E3-A4-TI | A4-TI/42 | A4-TI/123 | A4-TI/2026 | 3 |
 | **Tổng** | **6** | **6** | **6** | **18** |
 
 ### 5.2. Execution order và selection
@@ -270,8 +301,8 @@ Training không checkpoint ở epoch 0 nếu signal đến trước epoch đầu
 3. Train đúng **3 candidate executions**, strengths `{0.25,0.35,0.50}` × seed 2027, mỗi run full 20-epochs cùng shared trainer/init 2027. Checkpoint chọn overall Validation Macro F1, earliest exact tie; lấy raw Validation Tail Macro F1 tại checkpoint đó.
 4. Verify full config/model/runtime/source/protocol/init, model/optimizer/RNG state, epoch traversal/steps, best/last/history lineage và fairness trước selection. Chọn raw tail score lớn nhất; exact tie smaller strength. Publish `tuning/E2/selection/selected_strength.json` và `selection_lock.json`; schema records `protocol_version:2`, `tuning_seed:2027`, scores và ba run refs.
 5. Freeze selected candidate pool unchanged. Train cả ba official E1E2 runs độc lập từ pristine init 42/123/2026. Mọi official augmented run chờ selection; mọi tuning checkpoint luôn validation-only, không official promotion/test.
-6. Tạo CADS reference bank, cached DINO mining và final A1/A2/A3 pools theo dependency graph; cùng frozen strength/config. Bank chỉ cần selected-strength/selected-pool locks, không chờ ba official E1E2 models train xong. Sau bank, A1 generation và DINO mining độc lập; A2/A3 chờ mining. A4 reuse exact A3 pool, không generate mới. Peer variant collisions chỉ log; G09 reference/final collisions vẫn reject theo retry policy.
-7. Train đủ 12 E3 official runs từ pristine init cùng official seed, không warm-start trained Base/variant khác. A3/A4 giữ cùng anchors/steps, chỉ A4 bật Mixup.
+6. Preserve existing A1/A2/reference/mining identities and artifacts. Prepare the TI protocol from original real train plus frozen target/confuser IDs, fit independent country tokens, freeze the complete final bundle and registered-token audit, then generate A3-TI with unchanged selected strength 0.35/sampler/streams/budget/QC. A4-TI aliases exactly the new canonical pool. Peer variant collisions remain diagnostics and G09 reference/final collision checks remain unchanged.
+7. The scientific design still requires twelve independent E3 classifier identities from same-seed pristine initialization; A3-TI/A4-TI have equal anchors/steps and only A4-TI uses unchanged Mixup. **All E3 classifier jobs remain cancelled; do not submit them under this amendment.** Future execution needs a new instruction and verified dependencies.
 8. Per-run final test chỉ frozen independent official best checkpoint đã đủ dependencies; không cần đợi cả 18 để test một run hợp lệ. Tuning namespace luôn bị từ chối test. Consumers train/evaluate/generate-E3/freeze-selected-pool revalidate current three-run selection, không chỉ accept lock identity hoặc legacy selected-strength record.
 9. Aggregate official metrics qua seeds 42/123/2026; main E0/E1E2/A4 và ablation Base/A1/A2/A3/A4 dùng cùng underlying official artifacts. Raw values full precision; rendered percentages `.2f`, sample std ddof1. Final report recomputes all-pool `cross_variant_duplicates.json`.
 
@@ -462,6 +493,10 @@ Implementation completion for this revision requires the production changes, new
 
 The user authorized three official E1E2 runs at selected strength 0.35 and three separate E1-only runs with seeds 42/123/2026. See [the auxiliary E1-only protocol](AUXILIARY_E1_ONLY.md). E1-only leaves every class below 20 real training images unchanged, uses only frozen E1 additions for the medium group, and reuses the shared classifier/trainer. This supplement does not change the main six-condition/21-execution protocol or authorize E3 execution.
 
-### 2026-12-07 E3 execution authorization
+### Historical 2026-12-07 E3 execution authorization (classifier scope superseded by cancellation)
 
 The user subsequently authorized additional eligible E3 jobs. This extends the earlier execution scope to the CADS reference bank, pinned DINOv3 extraction/mining, A1/A2/A3 final pools and twelve independent A1–A4 classifier runs at seeds 42/123/2026. Reuse the frozen selected strength 0.35, E1 additions, per-seed initializations and verified role profiles. Dispatch independent ready stages without waiting for E1E2 training completion. A private leased submission client may wait for actual upstream completion locks and then use the existing production frozen-array/readiness/submission interfaces. Retain intents/JobIDs and stop duplicate or unknown-outcome submissions. No evaluation or reporting jobs are included in this additional dispatch scope; numerical evidence and actual scientific completion remain separate gates.
+
+### Current 2026-12-13 TI submission scope
+
+Execute TI01–TI08 above after their actual dependencies verify. The user approved the fixed TI recipe with no pilot sweep and authorized UIT TI preparation/fitting/freeze/generation. Do not reactivate the historical E3 classifier dispatcher or submit/resubmit any cancelled E3 classifier job. Preserve historical A3-manual and unchanged E0/E1-only/E1E2/A1/A2 artifacts/results. Record new evidence under separate TI identities; classifier design/accounting and interface preparation do not imply classifier execution approval.

@@ -1,25 +1,28 @@
 # 02 — E1 + E2 Hybrid Augmentation Baseline Specification
 
+> **Approved amendment (2026-12-13):** Official A3/A4 now mean `E3-A3-TI` / `E3-A4-TI`; historical `E3-A3` is immutable supplementary **A3-manual**. E0, E1-only, E1E2, A1/A2 and their prompts/results remain unchanged. The user approved the fixed TI recipe and UIT TI preparation/fitting/freeze/generation, with no pilot sweep. All E3 classifier jobs remain cancelled and are not authorized for submission. See [approved TI contract](../research/A3_TI_DESIGN.md) and [current tasks](../tasks.md). Earlier execution authorizations/status statements below are historical where superseded; approval alone supplies no new implementation or runtime evidence.
+
+
 > **Workflow (2026-11-28):** Implementation completion means the production implementation exists and required local unit/integration tests pass, including fixture or mock tests where needed. Deployment verification means actual UIT environment, data, models, resources, recovery and shared-code runtime checks have passed with evidence. Scientific execution completion means the required official runs, evaluations and report locks exist and verify. Pending deployment evidence never blocks writing or locally testing independent implementation; it continues to gate the corresponding real artifact publication, jobs and scientific stages. Full scientific execution requires separate user approval. The user-confirmed 2026-11-30 protocol revision below governs tuning; all other confirmed research requirements remain unchanged.
 
 
 **Phiên bản:** 1.3\
-**Ngày:** 2026-11-30\
+**Ngày:** 2026-12-13 (TI amendment; frozen control protocol unchanged)\
 **Official condition ID:** `E1E2`\
 **Phạm vi:** E1 Traditional Augmentation, E2 Base Diffusion và hybrid classifier baseline.\
-**Trạng thái:** D01–D10 đã CONFIRMED theo xác nhận của người dùng, gồm revisions D02/D09/D10. Model/environment snapshots vẫn phải được resolve và khóa trước thực thi. Chưa sinh ảnh, tuning hoặc huấn luyện.
+**Trạng thái:** D01–D10 đã CONFIRMED theo xác nhận của người dùng, gồm revisions D02/D09/D10. Model/environment snapshots vẫn phải được resolve và khóa trước thực thi. Existing E1E2/tuning artifacts/results remain preserved; actual evidence is tracked in tasks.md.
 
 ## 1. Mục tiêu và nguồn yêu cầu
 
-E1 và E2 là hai module bổ sung dữ liệu cho hai nhóm thiếu ảnh khác nhau, tạo thành **một official training condition**. So sánh E0 với E1E2 trả lời RQ1 về hiệu quả augmentation trên phân bố long-tail. So sánh E1E2 với E3-A4 trả lời RQ2 về hiệu quả của proposed method trên extreme-tail.
+E1 và E2 là hai module bổ sung dữ liệu cho hai nhóm thiếu ảnh khác nhau, tạo thành **một official training condition**. So sánh E0 với E1E2 trả lời RQ1 về hiệu quả augmentation trên phân bố long-tail. So sánh E1E2 với E3-A4-TI trả lời RQ2 về hiệu quả của proposed method trên extreme-tail.
 
 Nguồn có thẩm quyền:
 
 - [Markdown tổng thể](../GeoLocation_Benchmark__E0_E1E2_E3_Implementation_Ready.md), Section IV và VII.1.
-- [Common Spec v1.4](00_common.md): fixed split, singleton, shared pools/budgets/strength, classifier/runtime, metrics, reproducibility, checkpoint/resume, tuning isolation và artifact locking.
+- [Common Spec v1.5](00_common.md): fixed split, singleton, shared pools/budgets/strength, classifier/runtime, metrics, reproducibility, checkpoint/resume, tuning isolation và artifact locking.
 - [E0 Spec v1.2](01_E0_original.md): định nghĩa real training pool chuẩn và artifact identity để các condition dùng chung.
 
-Các cấu hình dùng chung được kế thừa nguyên vẹn, không có E1E2 classifier override. Chỉ ba cơ chế được phép kế thừa từ repository cũ theo Common Spec; không import DA-Fusion configuration, QC thresholds, encoding defaults hoặc generation policy cũ.
+Các cấu hình dùng chung được kế thừa nguyên vẹn, không có E1E2 classifier override. Chỉ ba cơ chế được phép kế thừa từ repository cũ theo Common Spec; không import DA-Fusion configuration, QC thresholds, encoding defaults hoặc generation policy cũ vào E1/E2. The separately approved A3-TI amendment does not change Base/A1/A2 or permit learned tokens in them.
 
 **E2 là Base chính thức của E3 ablation.** Kết quả classifier E1E2 sau khi chọn strength được dùng trực tiếp làm Base; không có official condition E2-only, E3-A0 hoặc một lượt Base chạy lại riêng cho E3.
 
@@ -93,6 +96,9 @@ Mỗi candidate lưu source ID/hashes, class/group, candidate/job ID, actual see
 Master chốt tập `k`, operators và parameter ranges; xác nhận D01 bổ sung phân phối đều và thứ tự áp cố định. Không thay các quyết định này theo training seed, strength hoặc performance.
 
 ### 3.3. Reuse E1
+
+A3-TI/A4-TI reuse this exact E1 pool and frozen selected strength **0.35**. Preserve E1-only/E1E2 prompts, pools, configurations and completed results. TI learns from original real train only, never E1/E2 images; Base remains TI OFF.
+
 
 Sinh và khóa **một** E1 pool cho benchmark version, dùng nguyên membership/content cho mọi strength candidate, official E1E2 và E3-A1–A4, trên cả ba official training seeds. Không tạo E1 pool khác để tối ưu một strength hoặc một ablation.
 

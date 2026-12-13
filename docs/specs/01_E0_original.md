@@ -1,13 +1,16 @@
 # 01 — E0 Original Baseline Specification
 
+> **Approved amendment (2026-12-13):** Official A3/A4 now mean `E3-A3-TI` / `E3-A4-TI`; historical `E3-A3` is immutable supplementary **A3-manual**. E0, E1-only, E1E2, A1/A2 and their prompts/results remain unchanged. The user approved the fixed TI recipe and UIT TI preparation/fitting/freeze/generation, with no pilot sweep. All E3 classifier jobs remain cancelled and are not authorized for submission. See [approved TI contract](../research/A3_TI_DESIGN.md) and [current tasks](../tasks.md). Earlier execution authorizations/status statements below are historical where superseded; approval alone supplies no new implementation or runtime evidence.
+
+
 > **Workflow (2026-11-28):** Implementation completion means the production implementation exists and required local unit/integration tests pass, including fixture or mock tests where needed. Deployment verification means actual UIT environment, data, models, resources, recovery and shared-code runtime checks have passed with evidence. Scientific execution completion means the required official runs, evaluations and report locks exist and verify. Pending deployment evidence never blocks writing or locally testing independent implementation; it continues to gate the corresponding real artifact publication, jobs and scientific stages. Full scientific execution requires separate user approval. The user-confirmed 2026-11-30 protocol revision below governs tuning; all other confirmed research requirements remain unchanged.
 
 
 **Phiên bản:** 1.2\
-**Ngày:** 2026-11-30\
+**Ngày:** 2026-12-13 (TI amendment; frozen control protocol unchanged)\
 **Condition ID:** `E0`\
 **Phạm vi:** Original-only classifier baseline.\
-**Trạng thái:** Đặc tả để triển khai; chưa chạy training hoặc tạo experiment artifacts.
+**Trạng thái:** E0 protocol unchanged. Preserve completed E0 artifacts/results; tasks.md records actual evidence. This document adds no TI dependency to E0.
 
 ## 1. Mục tiêu và quan hệ với Common Spec
 
@@ -16,11 +19,11 @@ E0 đo hiệu quả phân loại quốc gia khi giữ nguyên phân bố long-ta
 Nguồn yêu cầu:
 
 - [Markdown tổng thể](../GeoLocation_Benchmark__E0_E1E2_E3_Implementation_Ready.md), Section I và Section III — E0 Original Baseline.
-- [Common Specification v1.4](00_common.md), áp dụng đầy đủ và là nguồn cấu hình dùng chung.
+- [Common Specification v1.5](00_common.md), áp dụng đầy đủ và là nguồn cấu hình dùng chung.
 
 Tài liệu này chỉ bổ sung hợp đồng riêng cho E0. Không có E0 override cho classifier, pretrained weights, preprocessing, optimizer, scheduler, precision, batch size, training seeds, số epochs, checkpoint selection hoặc metrics đã khóa ở Common Spec.
 
-| Nội dung kế thừa | Nguồn có thẩm quyền trong Common Spec v1.4 |
+| Nội dung kế thừa | Nguồn có thẩm quyền trong Common Spec v1.5 |
 |---|---|
 | Official matrix, paired comparison và shared real pool | Mục 2.1–2.2 |
 | Cleaned input, file/pixel identity, duplicate audit và fixed split | Mục 3–4 |
@@ -63,6 +66,9 @@ Pool E0 tham chiếu trực tiếp manifest `train.csv` chung; không cần sao 
 Counts phải được lấy từ manifests thực tế sau split, không hard-code tổng training size dự kiến từ repository cũ.
 
 ### 2.3. Shared E0 real pool cho các condition khác
+
+The approved A3-TI amendment reads the existing real-training identity for its separate fitting corpus. It adds no TI/model/token/bundle dependency to E0. Keep completed E0 checkpoints, configurations, results and frozen spec/runtime hashes unchanged.
+
 
 E0 pool là real-anchor pool dùng chung trong fairness invariant của Common Spec. Real subset của mọi condition augmented phải bằng E0 theo IDs, labels và content hashes, không chỉ bằng số ảnh.
 

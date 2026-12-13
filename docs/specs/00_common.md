@@ -1,14 +1,17 @@
 # 00 — Common Specification: GeoLocation Benchmark
 
+> **Approved amendment (2026-12-13):** Official A3/A4 now mean `E3-A3-TI` / `E3-A4-TI`; historical `E3-A3` is immutable supplementary **A3-manual**. E0, E1-only, E1E2, A1/A2 and their prompts/results remain unchanged. The user approved the fixed TI recipe and UIT TI preparation/fitting/freeze/generation, with no pilot sweep. All E3 classifier jobs remain cancelled and are not authorized for submission. See [approved TI contract](../research/A3_TI_DESIGN.md) and [current tasks](../tasks.md). Earlier execution authorizations/status statements below are historical where superseded; approval alone supplies no new implementation or runtime evidence.
+
+
 > **Operator update (2026-12-02):** Storage quota inspection is not required and must not be claimed as verified. V02 checks available bytes/inodes, estimated output requirements, compute visibility, atomic publication and exclusive ownership. Record quota inspection as not performed. Dataset split quotas and augmentation budgets are unchanged. Submit independent ready jobs concurrently; retain only actual data/runtime/model dependencies.
 
 > **Workflow (2026-11-28):** Implementation completion means the production implementation exists and required local unit/integration tests pass, including fixture or mock tests where needed. Deployment verification means actual UIT environment, data, models, resources, recovery and shared-code runtime checks have passed with evidence. Scientific execution completion means the required official runs, evaluations and report locks exist and verify. Pending deployment evidence never blocks writing or locally testing independent implementation; it continues to gate the corresponding real artifact publication, jobs and scientific stages. Full scientific execution requires separate user approval. The user-confirmed 2026-11-30 protocol revision below governs tuning; all other confirmed research requirements remain unchanged.
 
 
-**Phiên bản:** 1.4\
-**Ngày:** 2026-11-30\
-**Phạm vi:** Quy tắc chung cho E0, E1 + E2 và E3-A1 đến E3-A4.\
-**Trạng thái:** Đặc tả để triển khai; chưa tạo split, sinh ảnh hoặc huấn luyện.
+**Phiên bản:** 1.5 (approved A3-TI amendment)\
+**Ngày:** 2026-12-13 (TI amendment; frozen control protocol unchanged)\
+**Phạm vi:** Quy tắc chung cho E0, E1 + E2 và E3-A1 đến E3-A4-TI.\
+**Trạng thái:** Common contract with approved TI amendment; actual implementation/deployment/scientific evidence is tracked in tasks.md. TI acceptance is unchecked until evidence exists.
 
 ## 1. Nguồn yêu cầu và thứ tự ưu tiên
 
@@ -36,10 +39,10 @@ Phân loại một ảnh street-level vào **124 quốc gia/vùng lãnh thổ**.
 | E1 + E2 — Hybrid baseline | Original | E1 traditional augmentation | E2 Base Diffusion | Original only |
 | E3 — Geo-DiSC-DS | Original | Cùng E1 | E3 theo ablation tương ứng | Original only |
 
-E1 và E2 là hai module của **một** training condition. E3-A4 là final E3 trong main comparison. Mỗi condition/variant được huấn luyện độc lập với cùng ba training seeds.
+E1 và E2 là hai module của **một** training condition. E3-A4-TI là final E3 trong main comparison. Mỗi condition/variant được huấn luyện độc lập với cùng ba training seeds.
 
 - **RQ1:** Augmentation có giúp bài toán long-tail không? So sánh E0 với E1 + E2.
-- **RQ2:** Geo-DiSC-DS có cải thiện extreme-tail so với Base Diffusion không? So sánh E1 + E2 với E3-A4.
+- **RQ2:** Geo-DiSC-DS có cải thiện extreme-tail so với Base Diffusion không? So sánh E1 + E2 với E3-A4-TI.
 
 Cùng seed phải dùng cùng classifier initial state. Mọi condition dùng cùng real validation/test, class mapping, group assignments, classifier preprocessing và training/checkpoint policy. Số optimizer steps có thể khác vì training pool có số ảnh khác; không mô tả đây là so sánh equal-compute.
 
@@ -56,7 +59,7 @@ Cùng seed phải dùng cùng classifier initial state. Mọi condition dùng c�
 
 Với `N` anchors chung của A3/A4, mỗi run có `ceil(N/128)` optimizer steps/epoch và `20*ceil(N/128)` steps tổng cộng. Real samples được reuse để pairing ở A4 không được tính thành anchors bổ sung. Tính đồng nhất pool phải được xác minh bằng manifest/content hashes, không chỉ bằng counts hoặc cùng generation seed.
 
-### 2.2. Experimental matrix chính thức
+### 2.2. Experimental matrix chính thức (design; cancelled E3 classifiers remain stopped)
 
 | Official condition | Seed 42 | Seed 123 | Seed 2026 | Số classifier runs |
 |---|---|---|---|---:|
@@ -64,8 +67,8 @@ Với `N` anchors chung của A3/A4, mỗi run có `ceil(N/128)` optimizer steps
 | E1 + E2 — Hybrid baseline | E1E2/42 | E1E2/123 | E1E2/2026 | 3 |
 | E3-A1 | A1/42 | A1/123 | A1/2026 | 3 |
 | E3-A2 | A2/42 | A2/123 | A2/2026 | 3 |
-| E3-A3 | A3/42 | A3/123 | A3/2026 | 3 |
-| E3-A4 — Final E3 | A4/42 | A4/123 | A4/2026 | 3 |
+| E3-A3-TI | A3-TI/42 | A3-TI/123 | A3-TI/2026 | 3 |
+| E3-A4-TI — Final E3 | A4-TI/42 | A4-TI/123 | A4-TI/2026 | 3 |
 | **Tổng: 6 conditions × 3 seeds** | **6** | **6** | **6** | **18** |
 
 18 là số **official classifier run identities**, không bao gồm generation/reference jobs hoặc resume/retry. Sáu conditions đều train độc lập với seeds `[42,123,2026]`, kể cả E1E2. Strength search dùng riêng **tuning seed `2027`** cho mỗi strength `{0.25,0.35,0.50}`: đúng **3 full 20-epoch candidate runs** qua shared trainer và cùng pristine initialization 2027. Tại overall Validation Macro F1 best checkpoint của từng run (exact tie chọn epoch sớm nhất), lấy Validation Tail Macro F1 chưa làm tròn; chọn score cao nhất, exact tie chọn strength nhỏ hơn.
@@ -231,7 +234,7 @@ DINOv3 không dùng mặc định classifier canvas `896 × 384`. Checkpoint và
 | Label smoothing | `0` |
 | Class weights / focal loss | Không |
 | Weighted sampler | Không |
-| Default Mixup/CutMix | Không; chỉ E3-A4 có chính sách Mixup riêng |
+| Default Mixup/CutMix | Không; chỉ E3-A4-TI có chính sách Mixup riêng |
 | Batch size | **128 cố định**; không batch-size fallback |
 | Official training seeds | **`[42, 123, 2026]`** |
 | Independent tuning seed | **`2027`**, shared across all three strengths |
@@ -277,7 +280,7 @@ Trước **bất kỳ strength-tuning run hoặc official run nào**, materializ
 
 ### 6.2. Generation parameters chung
 
-Các tham số generation chung xuyên suốt E2 → E3-A4:
+Các tham số generation chung xuyên suốt E2 → E3-A4-TI:
 
 | Tham số | Giá trị |
 |---|---|
@@ -288,9 +291,14 @@ Các tham số generation chung xuyên suốt E2 → E3-A4:
 | CFG guidance `w` | `2.0` |
 | Source / output resolution | Native cleaned size, minimal reflection-pad `/8`, crop padding |
 | Generation batch size | `1` |
-| Textual Inversion / LoRA | OFF / OFF |
+| Textual Inversion | OFF for E2/A1/A2/A3-manual; approved frozen new country embeddings only for A3-TI/A4-TI (E3 §7.5) |
+| LoRA / pretrained weight fine-tuning | OFF throughout |
 
 50 là số steps **cấu hình**, số active denoising steps phụ thuộc strength. Strength được chọn ở E2 theo validation protocol của spec E1E2 rồi khóa để tái sử dụng trong E3. Không kế thừa sampler, guidance, strength, precision hoặc QC/acceptance policy từ repository cũ. Common Spec không định nghĩa thuật toán sinh ảnh riêng của mỗi nhánh.
+
+### 6.3. Approved TI isolation
+
+A3-TI fits only new country embeddings on original real train: targets `n_train<20, n_original>1` union their frozen confusers. It uses the exact fixed recipe in [E3 §7.5](03_E3_geodisc_ds.md), separate from classifier accumulation/scheduler in §6.1. No holdout, reference, E1 or final synthetic image enters fitting. Preserve frozen SD1.5/pretrained rows, existing data/runtime/spec locks and generation streams; bind new TI protocol/country/bundle/generation locks through separate extension identities. A4-TI uses exactly A3-TI membership/content and unchanged Mixup/steps. Count TI fitting/exposure/compute separately from the unchanged 3+18 classifier design; the matrix is not submission authorization.
 
 ## 7. Evaluation contract dùng chung
 
@@ -414,6 +422,9 @@ Thiếu file, checksum mismatch, sai source membership hoặc identity khác ph�
 Nếu chủ động thay dữ liệu, policy hoặc config đã khóa, tạo benchmark/pool/run version mới và ghi dependency mới. Giữ artifact cũ để truy vết; không gộp kết quả khác shared policy vào cùng bảng so sánh mà không công bố. Checkpoint đang chạy là mutable progress artifact được publish an toàn; khi run hoàn tất, khóa selected best checkpoint trước final test.
 
 ## 11. Điều kiện nghiệm thu Common Specification khi triển khai
+
+TI-specific acceptance is [TI-AC01–10](../research/A3_TI_DESIGN.md#acceptance-evidence-unchecked-until-supplied), all unchecked until evidence. Preserve existing acceptance and immutable control artifacts; additionally verify train-only TI sources, complete final bundle and exact A3-TI/A4-TI alias without rewriting historical locks.
+
 
 Các điều kiện sau là hợp đồng cho implementation sau này, chưa phải tuyên bố đã chạy kiểm tra:
 

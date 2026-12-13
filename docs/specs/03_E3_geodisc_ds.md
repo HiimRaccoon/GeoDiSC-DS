@@ -1,11 +1,14 @@
 # 03 — E3 Geo-DiSC-DS Specification
 
+> **Approved amendment (2026-12-13):** Official A3/A4 now mean `E3-A3-TI` / `E3-A4-TI`; historical `E3-A3` is immutable supplementary **A3-manual**. E0, E1-only, E1E2, A1/A2 and their prompts/results remain unchanged. The user approved the fixed TI recipe and UIT TI preparation/fitting/freeze/generation, with no pilot sweep. All E3 classifier jobs remain cancelled and are not authorized for submission. See [approved TI contract](../research/A3_TI_DESIGN.md) and [current tasks](../tasks.md). Earlier execution authorizations/status statements below are historical where superseded; approval alone supplies no new implementation or runtime evidence.
+
+
 > **Workflow (2026-11-28):** Implementation completion means the production implementation exists and required local unit/integration tests pass, including fixture or mock tests where needed. Deployment verification means actual UIT environment, data, models, resources, recovery and shared-code runtime checks have passed with evidence. Scientific execution completion means the required official runs, evaluations and report locks exist and verify. Pending deployment evidence never blocks writing or locally testing independent implementation; it continues to gate the corresponding real artifact publication, jobs and scientific stages. Full scientific execution requires separate user approval. The user-confirmed 2026-11-30 protocol revision below governs tuning; all other confirmed research requirements remain unchanged.
 
 
-**Phiên bản:** 1.2\
-**Ngày:** 2026-11-30\
-**Official condition IDs:** `E3-A1`, `E3-A2`, `E3-A3`, `E3-A4`\
+**Phiên bản:** 1.3 (approved A3-TI amendment)\
+**Ngày:** 2026-12-13\
+**Official condition IDs:** `E3-A1`, `E3-A2`, `E3-A3-TI`, `E3-A4-TI`\
 **Phạm vi:** CADS, DINOv3 Visual Confuser Mining + CCFG, Geo-preservation và Real–Synthetic Mixup.\
 **Trạng thái:** G01–G10 đã CONFIRMED theo xác nhận người dùng. Static inspection của official DiSC-DS đã hoàn tất; các verification/materialization requirements chưa thực hiện được tách riêng tại mục 13.3. Theo dõi implementation và actual generation/training evidence riêng trong tasks.md.
 
@@ -14,7 +17,7 @@
 Nguồn có thẩm quyền:
 
 - [Markdown tổng thể](../GeoLocation_Benchmark__E0_E1E2_E3_Implementation_Ready.md), Section V, VI và VII: công thức, hyperparameters và thiết kế E3.
-- [Common Spec v1.4](00_common.md): fixed split, singleton, fairness invariants, classifier/runtime, evaluation, reproducibility, checkpoint/resume, independent tuning/official execution và locking.
+- [Common Spec v1.5](00_common.md): fixed split, singleton, fairness invariants, classifier/runtime, evaluation, reproducibility, checkpoint/resume, independent tuning/official execution và locking.
 - [E0 Spec v1.2](01_E0_original.md): real training pool dùng chung, membership identity và execution/artifact contract.
 - [E1E2 Spec v1.3](02_E1E2_hybrid_baseline.md): E2 Base và confirmed D01–D10, shared E1 pool, selected strength và generation/QC policy.
 
@@ -25,8 +28,8 @@ Các yêu cầu đã chốt được kế thừa nguyên vẹn; mục 13 ghi con
 | Base = official E1E2 | ON | OFF | OFF | OFF | OFF | Base generative baseline |
 | E3-A1 | ON | ON | OFF | OFF | OFF | CADS có tăng diversity hữu ích cho extreme-tail? |
 | E3-A2 | ON | ON | ON | OFF | OFF | Confuser mining + CCFG có tăng separability? |
-| E3-A3 | ON | ON | ON | ON | OFF | Prompt-based Geo-preservation có cải thiện geographic fidelity? |
-| E3-A4 | ON | ON | ON | ON | ON | Same-class Mixup có giảm real–synthetic domain gap? |
+| E3-A3-TI | ON | ON | ON | ON + learned country tokens | OFF | Joint Geo-prompt/baseline plus TI addition over A2 |
+| E3-A4-TI | ON | ON | ON | ON + same frozen tokens | ON | Same-class Mixup on exactly the A3-TI pool |
 
 ```text
 Official E1E2 = Base (E2)
@@ -36,12 +39,12 @@ Official E1E2 = Base (E2)
         │ + DINOv3 confuser mining và CCFG
         ▼
       E3-A2
-        │ + Geo-preservation prompts/baseline convention
+        │ + unchanged Geo templates/baseline + frozen learned country tokens
         ▼
-      E3-A3
+      E3-A3-TI
         │ + Real–Synthetic Mixup khi train, không sinh pool mới
         ▼
-      E3-A4 = Final E3
+      E3-A4-TI = Final E3
 ```
 
 Reuse official E1E2 per-seed results làm Base alias trong bảng E3; các official E1E2 models phải train độc lập với seeds `[42,123,2026]` sau strength selection từ ba validation-only seed-2027 candidates. Không tạo E3-A0/E2-only hoặc warm-start A1/A4 từ trained Base/A3 checkpoints. Mỗi A1–A4 có ba independent official runs, tổng 12 E3 trong 18 official executions; toàn benchmark gồm 3 tuning + 18 official = 21 executions, không tính retries.
@@ -55,9 +58,10 @@ Gọi `R` là locked E0 real training pool, `A_E1` là frozen E1 traditional poo
 ```text
 T_A1 = R ∪ A_E1 ∪ S_A1
 T_A2 = R ∪ A_E1 ∪ S_A2
-T_A3 = R ∪ A_E1 ∪ S_A3
-T_A4 = T_A3; chỉ khác training-time Mixup
-S_A4 = S_A3, cùng actual files/membership/hashes
+T_A3_TI = R ∪ A_E1 ∪ S_A3_TI
+T_A4_TI = T_A3_TI; only the unchanged training-time Mixup differs
+S_A4_TI = S_A3_TI, same actual files/membership/hashes
+Historical T_A3 / S_A3 remain immutable A3-manual supplementary artifacts
 ```
 
 Mọi real IDs/labels/file và pixel hashes bằng đúng E0. Mọi E3 variant dùng đúng cùng E1 pool với E1E2, không generate lại E1. Head giữ nguyên; medium chỉ nhận cùng E1 augmentation. Groups và `n_train` lấy trước augmentation.
@@ -70,7 +74,7 @@ References có membership/role riêng, **không vào bất kỳ `T_Ak` nào**. K
 
 | Thành phần | Giá trị / dependency bắt buộc |
 |---|---|
-| Backbone/mode | Cùng locked SD1.5 snapshot, img2img; không model fine-tuning, Textual Inversion hoặc LoRA |
+| Backbone/mode | Cùng locked SD1.5 snapshot, img2img; all pretrained weights frozen, LoRA OFF. TI OFF for Base/A1/A2/A3-manual; only approved new country rows fitted separately for A3-TI/A4-TI (§7.5) |
 | Solver | Cùng DPM-Solver++ realization D04: multistep, order 2, midpoint, linspace, lower-order-final ON, thresholding OFF, không Karras conversion bổ sung |
 | Configured steps / CFG | 50 / `w=2.0` |
 | Strength | Duy nhất `s*` từ locked E2 selection; không tune lại trong E3 hoặc Stage 1 |
@@ -327,15 +331,15 @@ Noise-level interpolation — Eq. (11):
 
 Interpolate noise predictions **trước** scheduler update, không chạy hai solver paths rồi trộn images/latents. Mỗi active timestep gọi `scheduler.step` đúng một lần với `ε_step`. Confuser không được nối vào artifact negative prompt.
 
-## 7. E3-A3 — Prompt-based Geo-preservation
+## 7. E3-A3-TI — Geo-preservation and learned country tokens; A3-manual retained
 
 ### 7.1. Mục tiêu và phạm vi
 
-A3 giữ A2 và thêm Geo-preservation qua text conditioning. Cho phép lighting, weather, tone/color, textures và minor environmental details thay đổi; hạn chế drift ở traffic direction, road geometry, lane markings, road signs/script, architecture, utility poles/infrastructure, vegetation, terrain và roadside structure.
+Official A3-TI retains A2 and adds the existing Geo-preservation templates/baseline plus learned country tokens. Historical A3-manual uses the original country-name prompts below and remains an immutable supplementary control; no classifier jobs are authorized for it. Cho phép lighting, weather, tone/color, textures và minor environmental details thay đổi; hạn chế drift ở traffic direction, road geometry, lane markings, road signs/script, architecture, utility poles/infrastructure, vegetation, terrain và roadside structure.
 
 Đây là mục tiêu của prompt, không phải một bảo đảm ảnh sinh đúng địa lý hoặc một acceptance detector. Không thêm geographic consistency loss, feature constraint, semantic/geographic filtering hay quality thresholds.
 
-### 7.2. Prompts nguyên văn từ master
+### 7.2. Unchanged prompt templates (manual v1 wording; TI changes only country substitution)
 
 Geo-aware positive prompt v1:
 
@@ -357,10 +361,10 @@ A realistic street-level road photograph in {country_name}, look like picture in
 
 ### 7.3. Integration convention
 
-| Condition | A1 | A2 | A3 và A4 generation |
+| Condition | A1 | A2 | A3-TI/A4-TI generation |
 |---|---|---|---|
-| Positive | Base target prompt + CADS | Base target prompt + CADS | Geo-aware target prompt + CADS |
-| Confuser | Không dùng | Base confuser prompt + CADS | Cùng base confuser prompt + CADS |
+| Positive | Base target prompt + CADS | Base target prompt + CADS | Same Geo-aware template + target learned token + CADS |
+| Confuser | Không dùng | Base confuser prompt + CADS | Same Base template + frozen confuser learned token + CADS |
 | Baseline | Empty string, không CADS | Empty string, không CADS | Artifact negative prompt, không CADS |
 
 Ở A3, định nghĩa baseline prediction `ε_b = U-Net(x_t,t_sched,artifact negative condition)` và thay **mọi `ε_∅` trong Eq. (5), (8), (9)** bằng `ε_b`. Không thay công thức hoặc hyperparameters khác. `d_pos` vẫn dùng CFG output sau baseline replacement, `d_neg` vẫn dùng raw CADS-confuser prediction. Cùng `ε_b` làm baseline cho cả CADS và CCFG branches tại timestep đó.
@@ -377,7 +381,19 @@ len(tokenizer(prompt, truncation=False).input_ids) <= 77
 
 **G06 CONFIRMED:** giữ nguyên master prompts và audit toàn bộ rendered base/Geo/confuser country prompts cùng artifact prompt **trước generation**. Không silent truncation hoặc sửa prompt để tự vượt audit. Nếu có prompt >77 tokens, xuất overflow report trước mọi modification và chặn generation bị ảnh hưởng; chỉ rút gọn sau khi có prompt revision được xác nhận riêng theo yêu cầu master. Lưu original template, rendered text, token IDs/count và approved prompt/config hash. Audit chưa được thực thi trong phiên viết spec; không khẳng định templates hiện tại đều fit (V02).
 
-## 8. Sampling pipeline dùng chung cho A1–A3 và references
+### 7.5. Approved TI fitting, bundle and registration contract
+
+The authoritative complete recipe and acceptance list are in [approved TI contract](../research/A3_TI_DESIGN.md). Required countries are the deduplicated union of targets `n_train<20, n_original>1` and their existing frozen confusers. Fit one new **768-dimensional** token/country from initializer `the`, using only that country's locked original real training images. A singleton confuser can receive a token but remains ineligible for final augmentation/Mixup. Reject holdout, E1, reference and final-synthetic sources.
+
+Use the existing pinned SD1.5 and keep VAE, U-Net, all text-encoder layers and original vocabulary rows frozen/bitwise unchanged; gradients must still reach the new row through frozen operations. AdamW LR **0.002** with **no LR scaling**, betas `(0.9,0.999)`, epsilon `1e-8`, weight decay `0.01`; **1,000 optimizer updates per country**, microbatch 1, accumulation 4, average four per-image tensor-mean MSEs. Constant LR/no warmup, FP32/no AMP/TF32, gradient checkpointing, native minimal center reflection-pad /8 with no resize/crop/flips/rotation. Training text is exactly `A realistic street-level road photograph in <geo_country>.` with the registered country token substituted. DDPM forward-noise training samples timesteps uniformly across the full snapshot training range and minimizes epsilon MSE. CADS/CCFG/img2img strength apply only in subsequent generation, never TI fitting.
+
+Use fixed TI base seed **314159** and deterministic country streams, separate from unchanged generation/classifier RNG. Record actual image exposure, completed updates, optimizer/sampler/cursor and all RNG state at optimizer boundaries; replay an interrupted accumulation group deterministically. Export only update 1,000, with no validation/test checkpoint selection or pilot sweep. Freeze all required final rows in one bundle shared across classifier seeds. Verify complete country coverage, unique registered names/IDs, initializer and 768 widths, original-row immutability and resume identity.
+
+Generation substitutes only `{country_name}` in §7.2 positive/confuser templates with the target/frozen-confuser token. Artifact-negative baseline, bank/mining/confuser IDs, equations, CADS/CCFG, strength **0.35**, sampler, generation seeds, quotas, retry/QC remain unchanged. Registered-token audit includes training, positive, confuser and baseline prompts with special tokens; prior manual tokenizer evidence does not close this new audit.
+
+Implementation is isolated in `experiments/a3_ti.py`, `experiments/textual_inversion.py` and `configs/textual_inversion.json`. Frozen `src/geobench/**` and `configs/methods.json` bytes remain unchanged. Use new protocol/country/bundle/generation/pool identities (§11.2), bind all source/model/tokenizer/confuser/config/runtime hashes, and preserve historical locks. Current approval permits UIT TI preparation/fitting/freeze/generation after verification; every E3 classifier remains cancelled and unauthorized for submission.
+
+## 8. Sampling pipeline dùng chung cho A1–A3-TI và references
 
 ```text
 Locked real training source + selected strength + variant conditions
@@ -420,11 +436,11 @@ Reference generation có namespace riêng **`geo-e3-ref-v1`**, cùng seed deriva
 
 Lưu actual keys/seeds, source permutation, initial VAE latent/noise hashes và accepted attempt index. First-valid acceptance/retry có thể khiến accepted attempts khác nhau giữa variants; pairing được bảo đảm **theo slot/attempt**, không ép accepted outputs cùng noise bằng cách chạy thêm hoặc bỏ candidate hợp lệ. A4 chỉ reuse A3 output, không có generation streams mới.
 
-## 9. E3-A4 — Same-class Real–Synthetic Mixup
+## 9. E3-A4-TI — unchanged Same-class Real–Synthetic Mixup
 
 ### 9.1. Pool và parameters
 
-A4 là Final E3. Dùng nguyên `S_A3` và full training membership A3; không sinh synthetic pool mới, không biến mixed tensors thành offline dataset.
+A4-TI is Final E3 in the amended design. Use exactly `S_A3_TI` and full A3-TI membership; không sinh synthetic pool mới, không biến mixed tensors thành offline dataset.
 
 | Parameter | Giá trị khóa |
 |---|---|
@@ -493,41 +509,33 @@ Resume tại epoch boundary phải phục hồi common model/optimizer/scheduler
 | Selected strength/E2 base config | Ba seed-2027 validation runs và frozen selection lock | A1–A4, Stage 1 references | Tune lại strength/sampler/runtime |
 | Official E1E2 results | Ba independent official E1E2 runs | Base của E3 ablation | Thêm A0/E2-only hoặc warm-start E3 từ Base weights |
 | Reference bank/embeddings/centroids/confusers | A2 Stage 1 | A2 final generation, A3/A4 | Re-mine theo Geo prompt/seed hoặc đưa refs vào train |
-| Final A3 synthetic pool | A3 | A4 | Sinh pool A4 mới hoặc đổi accepted membership |
+| Final A3-TI synthetic pool | A3-TI extension | A4-TI alias | Regenerate images, alter membership, or resolve the alias to historical A3-manual |
 | Shared classifier initialization | Common theo seed | Mọi official variant | Load trained checkpoint của variant trước làm initialization |
 
 A1 final synthetic, A2 references và A2/A3 final synthetic là các artifacts riêng. A3/A4 dùng chính một canonical pool. Generation so sánh file/pixel hashes với các peer variant pools đã publish và lock, ghi cross-variant duplicate diagnostics nhưng không reject chỉ vì trùng peer variant. Vì concurrent independent pools có thể chưa publish khi peer chạy, final report phải recompute `cross_variant_duplicates.json` từ toàn bộ frozen official pools. G09 reference–final rejection, retry cap và first-valid policy giữ nguyên.
 
 ## 11. Artifact dependencies và đầu ra
 
-### 11.1. Dependency graph
+### 11.1. Dependency graph (classifier nodes are design only; submissions remain cancelled)
 
 ```text
-Shared inputs:
-Common data/runtime/initial states + E0/E1 pools + E2 strength/base config
-                               │
-                               ├→ A1 candidates → bank-hash QC → S_A1 → A1 runs
-                               │
-                               └→ A2 CADS references, đủ 124 lớp
-                                            │
-                                            ▼
-                                  DINOv3 embeddings/centroids
-                                            │
-                                            ▼
-                                  Similarities + confuser map
-                                            │
-                    ┌───────────────────────┴─────────────────────┐
-                    ▼                                             ▼
-             A2 final generation                          A3 final generation
-                    │                                    Geo prompts/baseline
-                    ▼                                             │
-                   S_A2                                           ▼
-                    │                                            S_A3
-                    ▼                                             │
-             A2 classifier runs                   ┌───────────────┴─────────────┐
-                                                  ▼                             ▼
-                                          A3 classifier runs            A4 classifier runs
-                                          No Mixup                     Same pool + Mixup
+Locked real/E1 + selected strength 0.35 + pinned SD1.5
+    + frozen A2 reference bank -> bank-hash QC -> unchanged A1 pool
+    + frozen DINO features/confusers -> unchanged A2 pool
+                    |
+           target/confuser country union + original real train per country
+                    |
+           TI protocol -> independent 1,000-update country fits
+                    |
+           complete final registered embedding bundle
+                    |
+           unchanged Geo/Base templates, registered-token audit
+                    |
+           A3-TI generation + bank/QC -> S_A3_TI
+                                             |
+                          A4-TI exact pool alias + unchanged Mixup
+All E3 classifier nodes remain cancelled and unauthorized for submission.
+Historical A3-manual pool/config/artifacts remain immutable and supplementary.
 ```
 
 Tất cả generation nodes dùng E2 locked base/strength; A3/A4 dùng đúng A2 cache. A1 sampling không dùng DINOv3 features/confuser mapping hoặc trained E1E2 weights; **A1 final acceptance/freeze bổ sung dependency tới reference-bank hashes để thực hiện G09**. Thêm edge từ frozen reference bank đến exact-duplicate QC của mọi S_A1/S_A2/S_A3 trước các pool locks; không cần feature extraction/mining cho A1 QC. Official Base results cần có khi tổng hợp ablation, không phải input weights cho generation/classifier.
@@ -544,13 +552,19 @@ Tất cả generation nodes dùng E2 locked base/strength; A3/A4 dùng đúng A2
 | `augmentation/E3/A2/features/embeddings.npy`, `centroids.npy`, `feature_index.json`, `feature_lock.json` | FP32 NumPy normalized CLS vectors/mean centroids, model/processor identity và row/reference/class mapping |
 | `augmentation/E3/A2/similarities.npy`, `confusers.json`, `mining_lock.json` | FP32 cosine matrix, candidate label order và Top-1 mapping, exact-tie evidence, feature/bank dependencies |
 | `augmentation/E3/A2/config.json`, `candidates.jsonl` | Final A2 generation config, cached confuser refs, target/negative condition seeds, raw/scaled guidance diagnostics |
-| `augmentation/E3/A3/prompts.json`, `token_audit.json` | Verbatim/approved prompt templates, rendered texts, tokenizer/token IDs/counts, shortening decisions nếu cần |
-| `augmentation/E3/A3/config.json`, `candidates.jsonl` | A3 generation/prompt/baseline config, same cached mapping, source/job/output/attempt evidence |
+| `augmentation/E3/A3/prompts.json`, `token_audit.json` | Historical immutable A3-manual prompt/token evidence; preserve existing files and locks |
+| `augmentation/E3/A3/config.json`, `candidates.jsonl` | Historical immutable A3-manual configuration/attempt history; supplementary only |
 | `augmentation/E3/<stage_or_variant>/guidance.jsonl` | Per-attempt/per-active-timestep diagnostics G10, t_sched/t_norm/γ, distances/scales/interpolation và condition identities |
 | `augmentation/E3/upstream_comparison.json` | Official repository commit/files đã inspect, findings G08 và confirmed Geo adaptation mapping |
-| `pools/E3-A<k>/manifest.csv`, `pool.json`, `pool_lock.json`, `k=1,2,3` | Full real/E1/final-synthetic membership, per-class quota audit, references excluded, dependency hashes |
-| `pools/E3-A4/pool.json`, `pool_lock.json` | Tham chiếu trực tiếp A3 canonical training manifest/final pool; không tạo independent synthetic membership |
-| `runs/E3-A<k>/seed_<seed>/` | Official classifier config/metadata/history/LR/best/last/metrics/checkpoint locks theo Common Spec |
+| `pools/E3-A<k>/manifest.csv`, `pool.json`, `pool_lock.json`, `k=1,2` | Unchanged A1/A2 membership/quota/role/hash contracts; historical `pools/E3-A3` stays A3-manual |
+| `pools/E3-A4/pool.json`, `pool_lock.json` | Historical manual-pool alias; preserve and never silently redirect to TI |
+| `augmentation/E3/TI/protocol/` | Approved config, sorted integer target/required-country IDs, original-train sources, token map and protocol lock |
+| `augmentation/E3/TI/countries/<id>/` | Unpadded numeric class ID; country progress/optimizer/RNG/exposure and final update-1,000 embedding/lock |
+| `augmentation/E3/TI/bundle/` | Complete registered names/IDs/final vectors and model/tokenizer/corpus/config/runtime hashes |
+| `augmentation/E3/A3-TI/` | Rendered unchanged templates with target/confuser tokens, baseline/token audit, attempts/guidance and generation lock |
+| `pools/E3-A3-TI/` | Full real/E1/new TI synthetic canonical membership, technical QC/quota audit and pool lock |
+| `pools/E3-A4-TI/` | Alias lock directly depends on A3-TI pool lock and exact canonical manifest hash; no new synthetic files |
+| `runs/E3-A<k>/seed_<seed>/` | Historical A1/A2/manual classifier contract; no classifier submission currently authorized |
 | `runs/E3-A4/seed_<seed>/mixup_config.json`, `mixup_history.*` | Locked policy/RNG identity, per-epoch selected batch evidence, pairing/lambda trace và committed summary |
 
 **G10 CONFIRMED:** feature artifacts là NumPy `.npy`, dtype float32, không object arrays/pickle; `embeddings.npy` shape `[2480,768]`, `centroids.npy` `[124,768]`, `similarities.npy` `[124,124]`. `feature_index.json` ghi mỗi reference ID/hash/class/row và thứ tự class IDs; cùng metadata/arrays được hash-lock. Mean centroid được giữ nguyên, không ghi đè bằng normalized copy không có provenance.
@@ -561,6 +575,9 @@ Tách JSONL theo job/namespace để resume giữ được prefix đã commit v�
 
 ### 11.3. Required provenance và locks
 
+For TI, protocol schema 1 freezes sorted integer target/required-country IDs and their token mapping. Token format is `<geo_042>` for class 42 (three-digit minimum width); country folders use the unpadded ID `42`. Bind the real-training manifest/content, frozen confuser map, pinned SD1.5/tokenizer/initializer, approved config and extension runtime. Country final locks require update 1,000, exposure and recoverable optimizer/RNG progress; bundle freeze verifies all and only required countries. Generation binds this bundle plus unchanged real/E1/strength/bank/mining dependencies. The extension CLI is `python -m experiments.a3_ti prepare-ti|train-token|freeze-embeddings|generate|status`; implementation/help and test evidence are tracked separately.
+
+
 Generation records phải lưu source image ID/hashes, original/padded/output sizes và crop bbox, stage/variant/role, class/slot/attempt, actual source/latent/VAE/CADS stream seeds, prompt/tokenizer/config hashes, actual timesteps/N và QC decision/reason.
 
 A2/A3 records thêm confuser ID/mapping hash, condition identities và guidance diagnostics đủ phát hiện nhầm Eq. (8)/saturation. Reference feature metadata phải truy ngược mỗi embedding về đúng reference file/hash và checkpoint/processor; không chỉ lưu một matrix không có labels/order.
@@ -570,6 +587,9 @@ Run identities chứa common dependencies, variant config, shared E0/E1/strength
 Atomic publication và checksum verification theo Common Spec: publish đủ upstream artifacts rồi lock cuối cùng, xác minh trước downstream/resume; mismatch/shortage chặn thực thi. Không đổi upstream file và sửa hash cho khớp trong cùng benchmark version.
 
 ## 12. Acceptance criteria
+
+The unchanged G01–G10 criteria below still apply to generation/Mixup. Add [TI-AC01–10](../research/A3_TI_DESIGN.md#acceptance-evidence-unchecked-until-supplied), all unchecked until evidence. Existing tests/observations for manual A3 do not establish TI fitting, registration, drift rejection or resume. Scientific design accounting is separate from cancelled classifier submission scope.
+
 
 Đây là điều kiện cần chứng minh khi triển khai, chưa phải tuyên bố đã chạy kiểm tra hoặc model đạt hiệu quả.
 
@@ -587,7 +607,7 @@ Atomic publication và checksum verification theo Common Spec: publish đủ ups
 | E3-AC10 | `d_pos` dùng CFG output; squared L2 sum CHW/sample, raw confuser cho `d_neg` | Eq. (8) trace, float32 norms/scales; không batch reduction hoặc mean substitution |
 | E3-AC11 | Positive/confuser CADS noises độc lập, rescale statistics riêng | Condition seeds/RNG streams và resolved convention evidence |
 | E3-AC12 | Eq. (9)–(11) đúng, dynamic τ, α=0.8, một scheduler.step/active timestep | Guidance/scheduler traces; không latent/image interpolation thay noise interpolation |
-| E3-AC13 | A3 chỉ thêm prompt-based Geo; artifact-negative baseline đúng Eq. (5)/(8)/(9) | Rendered conditions/token audit/config hashes và cached confuser identity |
+| E3-AC13 | A3-TI adds unchanged Geo templates/baseline plus approved learned target/confuser tokens; baseline still Eq. (5)/(8)/(9) | Registered-token audit, complete final bundle, rendered texts/config hashes and frozen confuser identity |
 | E3-AC14 | Giữ master prompts, audit mọi token lengths trước generation; overflow được báo trước khi có sửa đổi | Locked tokenizer audit; mọi shortening cần xác nhận revision riêng, không silent truncation |
 | E3-AC15 | A2 bank/features/centroids/confusers cache nguyên ở A3/A4; refs không vào training | Cache dependency hashes và reference/final membership audit |
 | E3-AC16 | A4 dùng đúng A3 pool, không new synthetic; cùng anchors/epochs/optimizer steps | Canonical manifest/content hashes và per-run counts/step logs |
@@ -643,9 +663,11 @@ Các quyết định dưới đây đã được người dùng xác nhận; kh�
 
 Các nhận xét trên hỗ trợ xác minh convention và báo cáo khác biệt; chúng **không thay equations, hyperparameters, prompts, sampler hoặc ablation flags**. Những phần Geo khác upstream phải được ghi là adaptations trong implementation metadata/report, không tuyên bố là reproduction nguyên xi của repository. Không dùng kết quả runtime/test để chọn xem phiên bản công thức nào có score tốt hơn.
 
-### 13.3. Verification chưa hoàn tất — không phải policy cần xác nhận lại
+### 13.3. Original v1 verification register — requirements, not current evidence claims
 
-| ID | Trạng thái hiện tại | Bằng chứng phải có trước bước liên quan |
+The rows below preserve the original specification-time observations. Later actual model/token/runtime/artifact evidence is recorded in tasks.md and retained locks; do not interpret these historical statuses as a request to rerun unchanged controls. New TI evidence is separate in §13.4.
+
+| ID | Original specification-time status | Bằng chứng phải có trước bước liên quan |
 |---|---|---|
 | V01 — DINOv3 snapshot/processor | **Revision đã resolve; file contents chưa verified.** Metadata public có SHA/gated status, nhưng pinned config/processor endpoints không truy cập được trong phiên này; chưa tải weights | Snapshot đúng revision bằng access hợp lệ, file SHA-256 cho model/config/processor, actual official-processor resize/crop/normalization/H × W và FP32 batch-32 extraction identity. Không fallback model/processor |
 | V02 — Prompt token audit | **Chưa chạy** vì chưa materialize locked SD1.5 tokenizer trong task viết spec | Token IDs/counts gồm special tokens cho toàn bộ rendered prompts, overflow report nếu có. Nếu overflow thì chặn generation liên quan và cần xác nhận prompt revision riêng **trước khi sửa**, không coi G06 là chấp thuận sẵn một shortened template |
@@ -653,3 +675,10 @@ Các nhận xét trên hỗ trợ xác minh convention và báo cáo khác biệ
 | V04 — Artifact/lock materialization | **Chưa tạo execution artifacts**; source revision G08 và model revision G04 đã ghi, nhưng actual outputs/config locks chưa có | Immutable E2/Geo model/library identities, frozen reference hash index trước final acceptance, `.npy` row mappings/dtypes/shapes, per-timestep JSONL, Mixup RNG state và resume/pool locks. Không publish pool/run chỉ từ policy confirmation |
 
 Model access, token overflow và runtime evidence là verification requirements cụ thể, không mở lại G01–G10 hoặc cho phép tuning thêm. Mọi thay đổi chính sách sau này cần version/decision record mới. Spec này không triển khai code, tải model weights, rút gọn prompts hoặc khởi chạy experiments.
+
+### 13.4. TI verification register (unchecked until corresponding evidence)
+
+- [ ] TI-V01 — Corpus/country/initializer/token/model identities and only-new-row updates match the approved recipe; original and other country rows remain bitwise unchanged.
+- [ ] TI-V02 — Actual FP32/no AMP/TF32, native geometry, checkpointing, DDPM timesteps, accumulation/MSE, 1,000-update schedule and exact interruption/resume are verified separately from frozen manual-generation probes.
+- [ ] TI-V03 — Complete final bundle and every registered-token prompt audit verify; stale/missing/extra/nonfinal country exports are rejected.
+- [ ] TI-V04 — A3-TI generation preserves frozen dependencies/streams/quotas/QC, A4-TI exactly aliases its canonical manifest/content, and actual UIT submission/runtime/final outputs have separate retained evidence. All cancelled E3 classifier jobs remain excluded.

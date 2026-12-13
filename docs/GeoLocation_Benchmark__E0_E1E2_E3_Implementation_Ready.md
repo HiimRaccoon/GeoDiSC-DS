@@ -1,5 +1,8 @@
 # GeoLocation Benchmark Specification
 
+> **Approved amendment (2026-12-13):** Official A3/A4 now mean `E3-A3-TI` / `E3-A4-TI`; historical `E3-A3` is immutable supplementary **A3-manual**. E0, E1-only, E1E2, A1/A2 and their prompts/results remain unchanged. The user approved the fixed TI recipe and UIT TI preparation/fitting/freeze/generation, with no pilot sweep. All E3 classifier jobs remain cancelled and are not authorized for submission. See [approved TI contract](research/A3_TI_DESIGN.md) and [current tasks](tasks.md). Earlier execution authorizations/status statements below are historical where superseded; approval alone supplies no new implementation or runtime evidence.
+
+
 > **Operator update (2026-12-02):** Storage quota inspection is not required and must not be claimed as verified. V02 checks available bytes/inodes, estimated output requirements, compute visibility, atomic publication and exclusive ownership. Record quota inspection as not performed. Dataset split quotas and augmentation budgets are unchanged. Submit independent ready jobs concurrently; retain only actual data/runtime/model dependencies.
 
 > **Workflow (2026-11-28):** Implementation completion means the production implementation exists and required local unit/integration tests pass, including fixture or mock tests where needed. Deployment verification means actual UIT environment, data, models, resources, recovery and shared-code runtime checks have passed with evidence. Scientific execution completion means the required official runs, evaluations and report locks exist and verify. Pending deployment evidence never blocks writing or locally testing independent implementation; it continues to gate the corresponding real artifact publication, jobs and scientific stages. Full scientific execution requires separate user approval. The user-confirmed 2026-11-30 protocol revision below governs tuning; all other confirmed research requirements remain unchanged.
@@ -11,8 +14,8 @@
 **Primary task:** 124-class country classification from street-level images\
 **Primary metric:** Macro F1\
 **Downstream classifier:** EfficientNet-B0\
-**Specification revision:** 1.4 (tuning protocol revision 2026-11-30)\
-**Last updated:** 2026-11-30
+**Specification revision:** 1.5 (approved A3-TI amendment 2026-12-13; tuning protocol 2026-11-30 retained)\
+**Last updated:** 2026-12-13
 
 ---
 
@@ -66,7 +69,7 @@ E1 + E2
 ```text
 E1 + E2
 vs
-E3-A4
+E3-A4-TI
 ```
 
 Trong E1+E2 và E3:
@@ -110,7 +113,7 @@ Quy tắc:
 | `n_original = 3` | 1 | 1 | 1 | Có, theo E2/E3 |
 | `n_original >= 4` | Theo split policy | Theo split policy | Theo split policy | Theo nhóm `n_train` |
 
-Quy tắc áp dụng nhất quán cho E0, E1+E2 và E3-A1 đến E3-A4:
+Quy tắc áp dụng nhất quán cho E0, E1+E2 và E3-A1 đến E3-A4-TI:
 
 - Giữ singleton class trong training set và giữ classifier output đủ 124 classes.
 - Không sinh final synthetic training images cho singleton class; không sử dụng singleton class trong real–synthetic Mixup.
@@ -141,7 +144,7 @@ Quy tắc áp dụng nhất quán cho E0, E1+E2 và E3-A1 đến E3-A4:
 | Class weights | Không |
 | Weighted sampler | Không |
 | Focal loss | Không |
-| Default Mixup/CutMix | Không, trừ E3-A4 |
+| Default Mixup/CutMix | Không, trừ E3-A4-TI |
 | Batch size | **128 (fixed)** |
 | Precision | **FP32** |
 | AMP / autocast | **OFF** |
@@ -349,7 +352,7 @@ n_original>=2, n_train=10 → target=50  → 40 synthetic
 n_original>=2, n_train=19 → target=95  → 76 synthetic
 ```
 
-Target count và singleton exception được giữ giống nhau giữa E2 và E3-A1 đến E3-A4. Quy tắc này không áp dụng cho Stage 1 reference set.
+Target count và singleton exception được giữ giống nhau giữa E2 và E3-A1 đến E3-A4-TI. Quy tắc này không áp dụng cho Stage 1 reference set.
 
 ### 2.2. Paper-aligned Base Diffusion configuration
 
@@ -473,8 +476,8 @@ LOCK
 reuse exact same strength cho:
 E3-A1
 E3-A2
-E3-A3
-E3-A4
+E3-A3-TI
+E3-A4-TI
 ```
 
 **Protocol revision 2026-11-30:** Mỗi strength `{0.25,0.35,0.50}` train một full 20-epoch classifier bằng shared trainer, cùng pristine initialization của independent tuning seed **2027**: đúng **3 candidate executions**. Mỗi run chọn best checkpoint bằng overall Validation Macro F1, exact tie lấy earliest epoch; score strength là Validation Tail Macro F1 chưa làm tròn tại chính checkpoint đó. Chọn raw score lớn nhất; exact strength-score tie chọn strength nhỏ hơn. Xác minh đầy đủ config/model/runtime/source/init/protocol, checkpoint/optimizer/RNG, traversal/steps, best/last/history và fairness trước khi selection nhận evidence.
@@ -503,7 +506,7 @@ chỉ thêm DINOv3 Visual Confuser Mining + CCFG;
 A2 → A3
 ```
 
-chỉ thêm Geo-preservation;
+thêm Geo-preservation text/baseline convention và learned country tokens (A3-TI);
 
 ```text
 A3 → A4
@@ -513,7 +516,7 @@ chỉ thêm Real/Synthetic Mixup.
 
 ### 2.5. Base prompt
 
-E2 không dùng Geo-preservation prompt quá mạnh, để contribution của E3-A3 vẫn được isolate.
+E2 không dùng Geo-preservation prompt quá mạnh, để contribution của E3-A3-TI vẫn được isolate.
 
 Prompt cơ bản:
 
@@ -564,13 +567,13 @@ E3-A1
    ▼
 E3-A2
    │
-   │ + Geo-preservation
+   │ + Geo-preservation + Textual Inversion
    ▼
-E3-A3
+E3-A3-TI
    │
    │ + Real/Synthetic Mixup
    ▼
-E3-A4
+E3-A4-TI
 ```
 
 ---
@@ -1423,9 +1426,9 @@ E3-A1 vs E3-A2
 
 ---
 
-## 4. E3-A3 – Full Geo
+## 4. E3-A3-TI – Full Geo with learned country tokens
 
-A3 là **full Geo-DiSC generation method**.
+A3-TI is the official **full Geo-DiSC generation method** under the approved amendment. Historical `E3-A3` remains A3-manual, an immutable supplementary prompt-based control. Its original prompts/configuration/artifacts remain preserved; it is not authorized for classifier training.
 
 ```text
 E3-A2
@@ -1444,7 +1447,7 @@ DINOv3 Visual Confuser Mining
 +
 CCFG
 +
-Geo-preserving generation
+Geo-preserving generation + frozen learned country tokens
 ```
 
 ### 4.1. Mục tiêu Geo-preservation
@@ -1497,7 +1500,7 @@ Confusing country vẫn đi qua **DINOv3 + CCFG**, không nối thủ công vào
 
 #### 4.3.1. Prompt integration policy
 
-A3 là prompt-based Geo-preservation.
+A3-manual v1 uses prompt-based Geo-preservation. Official A3-TI retains these exact templates and baseline convention, replacing only country names with learned target/confuser tokens as specified below.
 
 Không sử dụng geographic consistency loss,
 feature constraint hoặc geographic filtering.
@@ -1531,21 +1534,27 @@ len(tokenizer(prompt, truncation=False).input_ids) <= 77
 Nếu vượt giới hạn, rút gọn prompt trước khi generation.
 Không silent truncation.
 
-### 4.4. Ablation question
+### 4.4. Approved Textual Inversion addition
+
+Fit one new 768-dimensional token per country in the eligible-target union with its frozen confusers; targets satisfy `n_train<20 and n_original>1`. Use only original real training images of that country and the existing pinned SD1.5. Initialize from `the`; freeze all pretrained weights and original vocabulary rows. AdamW LR **0.002**, no scaling, betas 0.9/0.999, epsilon 1e-8, weight decay 0.01; **1,000 optimizer updates/country**, microbatch 1, accumulation 4, average per-image mean MSE, constant LR/no warmup, FP32/no AMP/TF32, gradient checkpointing. Preserve native geometry with minimal reflection-pad /8 and no resize/crop/flips. Training prompt: `A realistic street-level road photograph in <geo_country>.` DDPM forward-noise training uses uniform full-range timesteps and epsilon MSE, without CADS/CCFG/strength. Fixed TI base seed 314159 and country streams; final export at update 1,000 with reproducible resume.
+
+In generation the positive Geo template above substitutes the target token only; the unchanged Base confuser template substitutes the frozen confuser token only. The artifact-negative baseline stays unchanged. Keep the frozen bank/mining, CADS/CCFG, sampler, selected strength **0.35**, generation seeds, quota, attempts and technical QC. Freeze one embedding bundle shared across classifier seeds. See [E3 §7.5](specs/03_E3_geodisc_ds.md) and [approved detailed TI contract](research/A3_TI_DESIGN.md) for corpus, checkpoint/identity, artifact and acceptance requirements.
+
+### 4.5. Ablation question
 
 ```text
-E3-A2 vs E3-A3
+E3-A2 vs E3-A3-TI
 ```
 
-> Geo-preservation có làm DiSC-style generation phù hợp hơn với country geolocation không?
+> Does the combined Geo prompt/baseline plus learned-token addition improve country geolocation over A2? A3-manual versus A3-TI isolates TI only in a separately authorized supplementary comparison.
 
 ---
 
-## 5. E3-A4 – Mixed
+## 5. E3-A4-TI – Mixed
 
 A4 là **Final E3** dùng trong main benchmark.
 
-Generation của A4 giống hệt A3.
+Generation of A4-TI is exactly A3-TI. Bind `pools/E3-A4-TI` to the canonical `pools/E3-A3-TI` membership and content; preserve historical A3/A4 namespaces.
 
 Không sinh một synthetic pool mới.
 
@@ -1554,7 +1563,7 @@ Không sinh một synthetic pool mới.
 ```text
 Real training samples
         +
-A3 Geo-DiSC synthetic samples
+A3-TI Geo-DiSC synthetic samples
         ↓
 Real–Synthetic Mixup
         ↓
@@ -1595,7 +1604,7 @@ Training schedule:
 
 #### GeoLocation adaptation
 
-Trong E3-A4, sử dụng **same-class real–synthetic Mixup** để giảm domain gap giữa ảnh real và synthetic mà không làm mờ ranh giới giữa các country. Singleton classes không có final synthetic samples, nên chỉ tham gia training bằng ảnh real và không được pair trong Mixup.
+Trong E3-A4-TI, sử dụng **same-class real–synthetic Mixup** để giảm domain gap giữa ảnh real và synthetic mà không làm mờ ranh giới giữa các country. Singleton classes không có final synthetic samples, nên chỉ tham gia training bằng ảnh real và không được pair trong Mixup.
 
 Ví dụ:
 
@@ -1663,7 +1672,7 @@ không phải tỷ lệ chính xác của toàn bộ images được Mixup.
 ### 5.3. Ablation question
 
 ```text
-E3-A3 vs E3-A4
+E3-A3-TI vs E3-A4-TI
 ```
 
 > Mixup có giảm real–synthetic domain gap và cải thiện generalization trên real validation/test images không?
@@ -1677,8 +1686,8 @@ E3-A3 vs E3-A4
 | **Base (E2)** | ✅ | ❌ | ❌ | ❌ | ❌ | Base generative baseline |
 | **E3-A1 – + CADS** | ✅ | ✅ | ❌ | ❌ | ❌ | Diversity-aware |
 | **E3-A2 – + CCFG** | ✅ | ✅ | ✅ | ❌ | ❌ | Diversity + separability |
-| **E3-A3 – Full Geo** | ✅ | ✅ | ✅ | ✅ | ❌ | Full proposed generation |
-| **E3-A4 – Mixed** | ✅ | ✅ | ✅ | ✅ | ✅ | Final proposed pipeline |
+| **E3-A3-TI – Full Geo** | ✅ | ✅ | ✅ | ✅ + learned country tokens | ❌ | Full proposed generation; A3-manual supplementary |
+| **E3-A4-TI – Mixed** | ✅ | ✅ | ✅ | ✅ | ✅ | Final proposed pipeline |
 
 ```text
 E2 Base
@@ -1686,17 +1695,17 @@ E2 Base
 E3-A1
    ↓ + DINOv3 confuser mining + CCFG
 E3-A2
-   ↓ + Geo-preservation
-E3-A3
+   ↓ + Geo-preservation + Textual Inversion
+E3-A3-TI
    ↓ + Real/Synthetic Mixup
-E3-A4 = Final E3
+E3-A4-TI = Final E3
 ```
 
 ---
 
 # VII. Parameter Summary
 
-## 1. Base parameters khóa xuyên suốt E2 → E3-A4
+## 1. Base parameters khóa xuyên suốt E2 → E3-A4-TI
 
 | Parameter | Value |
 |---|---|
@@ -1709,7 +1718,7 @@ E3-A4 = Final E3
 | Output | crop exact padding về original size |
 | Diffusion generation batch size | **1** |
 | Classifier training batch size | **128 (fixed)** |
-| Textual Inversion | OFF |
+| Textual Inversion | OFF for Base/A1/A2/A3-manual; approved new country embeddings for A3-TI/A4-TI only |
 | LoRA | OFF |
 
 Các parameter này không thay đổi giữa E2 và các E3 ablations. Final diffusion augmentation chỉ áp dụng cho `n_train < 20` và `n_original >= 2`; singleton classes giữ nguyên. Stage 1 candidate bank vẫn đủ 124 classes với 20 references/class.
@@ -1721,8 +1730,12 @@ Các parameter này không thay đổi giữa E2 và các E3 ablations. Final di
 | **E2 Base** | Base diffusion only |
 | **E3-A1** | CADS: `τ1=0.5`, `τ2=0.9`, `s=0.1`, `ψ=1.0` |
 | **E3-A2** | DINOv3 ViT-B/16 + Top-1 confuser + CCFG `τ=0.8`, `α=0.8`, dynamic `τ` |
-| **E3-A3** | Geo-preservation constraints/prompt |
-| **E3-A4** | Real-synthetic Mixup, 50% batches/epoch |
+| **E3-A3-TI** | Unchanged Geo templates/baseline + frozen learned target/confuser country tokens |
+| **E3-A4-TI** | Real-synthetic Mixup, 50% batches/epoch |
 ## Supplement authorized on 2026-12-06
 
 The user authorized three official E1E2 runs at selected strength 0.35 and three separate E1-only runs with seeds 42/123/2026. See [the auxiliary E1-only protocol](AUXILIARY_E1_ONLY.md). E1-only leaves every class below 20 real training images unchanged, uses only frozen E1 additions for the medium group, and reuses the shared classifier/trainer. This supplement does not change the main six-condition/21-execution protocol or authorize E3 execution.
+
+## Approved execution boundary — 2026-12-13
+
+The official design still has 3 tuning + 18 classifier identities, replacing A3/A4 with A3-TI/A4-TI. E1-only and TI fitting compute are separate. All E3 classifier jobs remain cancelled; neither this matrix nor the earlier E3 dispatch authorization permits submitting them now. Current authorization is TI preparation, token fitting, bundle freeze and A3-TI generation on UIT after verification, without a pilot sweep. A3-manual stays supplementary and stopped. Public code is isolated in `experiments/a3_ti.py`, `experiments/textual_inversion.py` and `configs/textual_inversion.json`; frozen `src/geobench/**` and `configs/methods.json` remain byte-for-byte unchanged. TI acceptance is unchecked until evidence is recorded in tasks.md.

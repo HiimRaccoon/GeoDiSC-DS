@@ -1,22 +1,25 @@
 # 04 — Evaluation and Reporting Specification
 
+> **Approved amendment (2026-12-13):** Official A3/A4 now mean `E3-A3-TI` / `E3-A4-TI`; historical `E3-A3` is immutable supplementary **A3-manual**. E0, E1-only, E1E2, A1/A2 and their prompts/results remain unchanged. The user approved the fixed TI recipe and UIT TI preparation/fitting/freeze/generation, with no pilot sweep. All E3 classifier jobs remain cancelled and are not authorized for submission. See [approved TI contract](../research/A3_TI_DESIGN.md) and [current tasks](../tasks.md). Earlier execution authorizations/status statements below are historical where superseded; approval alone supplies no new implementation or runtime evidence.
+
+
 > **Workflow (2026-11-28):** Implementation completion means the production implementation exists and required local unit/integration tests pass, including fixture or mock tests where needed. Deployment verification means actual UIT environment, data, models, resources, recovery and shared-code runtime checks have passed with evidence. Scientific execution completion means the required official runs, evaluations and report locks exist and verify. Pending deployment evidence never blocks writing or locally testing independent implementation; it continues to gate the corresponding real artifact publication, jobs and scientific stages. Full scientific execution requires separate user approval. The user-confirmed 2026-11-30 protocol revision below governs tuning; all other confirmed research requirements remain unchanged.
 
 
-**Phiên bản:** 1.2\
-**Ngày:** 2026-11-30\
+**Phiên bản:** 1.3 (TI labels/lineage; metric policy unchanged)\
+**Ngày:** 2026-12-13 (TI amendment; frozen control protocol unchanged)\
 **Phạm vi:** Validation, final test, support-aware metrics và reporting cho sáu official conditions.\
-**Trạng thái:** EVAL-D01/D02 đã CONFIRMED. Chưa thực hiện inference, tính metrics hoặc tạo kết quả benchmark; verification khi triển khai được ghi tại mục 10.2.
+**Trạng thái:** EVAL-D01/D02 đã CONFIRMED. This document defines evaluation/reporting contracts; actual inference/results and outstanding verification are tracked separately in tasks.md.
 
 ## 1. Nguồn yêu cầu và phạm vi kế thừa
 
 Nguồn có thẩm quyền:
 
 - [Markdown tổng thể](../GeoLocation_Benchmark__E0_E1E2_E3_Implementation_Ready.md), Section I, II.3 và VI: research questions, metric set, support policy và ablation.
-- [Common Spec v1.4](00_common.md): split/class/group identities, classifier preprocessing/runtime, evaluation contract, checkpoint selection, three-seed aggregation, official matrix và independent tuning/official execution.
+- [Common Spec v1.5](00_common.md): split/class/group identities, classifier preprocessing/runtime, evaluation contract, checkpoint selection, three-seed aggregation, official matrix và independent tuning/official execution.
 - [E0 Spec v1.2](01_E0_original.md): baseline membership, per-seed execution và artifact contract.
 - [E1E2 Spec v1.3](02_E1E2_hybrid_baseline.md): seed-2027 Validation Tail Macro F1 strength selection, independent official runs và Base result aliases.
-- [E3 Spec v1.2](03_E3_geodisc_ds.md): A1–A4, shared artifacts, A3/A4 invariants và confirmed G01–G10.
+- [E3 Spec v1.3](03_E3_geodisc_ds.md): A1–A4, shared artifacts, A3/A4 invariants và confirmed G01–G10.
 
 Tài liệu này cụ thể hóa cách tính và lưu **đúng các metrics đã chốt**, không thêm metric, tuning parameter hoặc thay evaluation policy. Không định nghĩa lại training/generation algorithms. Validation và test là hai real splits đã khóa; dùng cùng policy nhưng có thể có evaluated class sets khác nhau.
 
@@ -44,6 +47,11 @@ Không dùng training pool, augmented images hoặc references làm evaluation m
 **EVAL-D01 CONFIRMED:** Top-1 và Top-5 dùng cùng ranking của 124 logits: **logit giảm dần, class ID tăng dần khi logits bằng nhau chính xác**. Tương đương sort key `(-logit, class_id)`; không rounding/tolerance trước ranking, không ground-truth tie-break hoặc library-dependent ordering. Áp cho mọi epoch validation, tuning và official inference, kể cả tie tại ranh giới Top-5.
 
 ### 2.3. Evaluation dependencies
+
+A3-TI/A4-TI additionally trace through the final update-1,000 embedding bundle, registered target/confuser tokens, train-only corpus, approved TI config/runtime and new pool identities. A4-TI resolves exactly the A3-TI canonical manifest/content. Evaluation never refits tokens or chooses TI checkpoints; TI is fixed before generation. Cancelled E3 classifier jobs remain outside current submission authorization; this evaluation contract does not reopen them.
+
+The frozen core reporter is legacy v1 and hardcodes historical A3/A4. The isolated `experiments/ti_reporting.py` reporter, invoked by `python -m experiments.a3_ti report --root ROOT`, supplies this amended matrix using the same frozen prediction-export and metric helpers. It validates all eighteen current evaluation locks and publishes a new `reports/A3-TI/report_lock.json` (`benchmark-report:A3-TI`), preserving historical `reports/` files. A3-manual is included only as a supplementary comparison when all three historical evaluation locks exist. Reporting source is excluded from TI learning-policy hashes and performs no model fitting or test selection.
+
 
 Trước inference, xác minh common data/split/class/group/support hashes, preprocessing/runtime identity và checkpoint/run identity. Final test còn yêu cầu run đã hoàn tất training, best-checkpoint lock; mọi E1E2 official checkpoint phải thuộc independent official run.
 
@@ -214,23 +222,23 @@ Các bảng sau là schema, **chưa có kết quả thực nghiệm**. `chưa c�
 
 Lưu danh sách evaluated class IDs, per-class supports và singleton flags ở machine-readable artifacts; bảng tóm tắt không thay thế danh sách này. Không hard-code số support từ repository cũ hoặc coi mọi lớp có test support.
 
-### 6.2. Main comparison — E0 vs E1E2 vs E3-A4
+### 6.2. Main comparison — E0 vs E1E2 vs E3-A4-TI
 
 | Condition | Macro F1 — primary (%) | Top-1 Accuracy (%) | Top-5 Accuracy (%) | Weighted F1 (%) | Balanced Accuracy (%) |
 |---|---|---|---|---|---|
 | E0 — Original | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả |
 | E1E2 — Hybrid baseline | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả |
-| E3-A4 — Final Geo-DiSC-DS | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả |
+| E3-A4-TI — Final Geo-DiSC-DS | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả |
 
 Group table có một row cho mỗi cặp condition/group trong ba conditions trên:
 
 | Condition | Group | Evaluated classes | Real test support | Group Macro F1 (%) | Group Macro Recall (%) |
 |---|---|---|---|---|---|
-| E0 / E1E2 / E3-A4 | Head | Locked count | Locked support | mean ± sample std | mean ± sample std |
-| E0 / E1E2 / E3-A4 | Medium | Locked count | Locked support | mean ± sample std | mean ± sample std |
-| E0 / E1E2 / E3-A4 | Extreme-tail | Locked count | Locked support | mean ± sample std | mean ± sample std |
+| E0 / E1E2 / E3-A4-TI | Head | Locked count | Locked support | mean ± sample std | mean ± sample std |
+| E0 / E1E2 / E3-A4-TI | Medium | Locked count | Locked support | mean ± sample std | mean ± sample std |
+| E0 / E1E2 / E3-A4-TI | Extreme-tail | Locked count | Locked support | mean ± sample std | mean ± sample std |
 
-Ba dòng trên là template được materialize thành **9 rows**, không gộp ba conditions vào một value. RQ1 đối chiếu E0 với E1E2; RQ2 đối chiếu E1E2 với E3-A4, đặc biệt extreme-tail F1/Recall, đồng thời vẫn báo primary overall Macro F1 và các nhóm còn lại. Không đổi primary metric thành tail score sau khi xem kết quả.
+Ba dòng trên là template được materialize thành **9 rows**, không gộp ba conditions vào một value. RQ1 đối chiếu E0 với E1E2; RQ2 đối chiếu E1E2 với E3-A4-TI, đặc biệt extreme-tail F1/Recall, đồng thời vẫn báo primary overall Macro F1 và các nhóm còn lại. Không đổi primary metric thành tail score sau khi xem kết quả.
 
 ### 6.3. Ablation comparison — Base vs A1 vs A2 vs A3 vs A4
 
@@ -239,12 +247,14 @@ Ba dòng trên là template được materialize thành **9 rows**, không gộp
 | Base = official E1E2 | E2 Base + same E1 | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả |
 | E3-A1 | CADS | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả |
 | E3-A2 | DINOv3 mining + CCFG | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả |
-| E3-A3 | Geo-preservation | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả |
-| E3-A4 | Same-class real–synthetic Mixup | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả |
+| E3-A3-TI | Unchanged Geo templates/baseline + learned country tokens | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả |
+| E3-A4-TI | Same-class real–synthetic Mixup | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả | chưa có kết quả |
 
-Kèm group table cùng schema mục 6.2 cho cả năm rows/variants, tạo **15 variant/group rows**. So sánh các bước kế tiếp đúng master: Base→A1, A1→A2, A2→A3, A3→A4. A2 là joint addition DINOv3 mining + CCFG, không tách thành hai unofficial conditions.
+Kèm group table cùng schema mục 6.2 cho cả năm rows/variants, tạo **15 variant/group rows**. So sánh các bước kế tiếp đúng master: Base→A1, A1→A2, A2→A3-TI, A3-TI→A4-TI. The A2→A3-TI increment is joint Geo-prompt/baseline plus TI; it is not a prompt-only ablation. A3-manual is supplementary and cannot substitute for an official TI row. A2 là joint addition DINOv3 mining + CCFG, không tách thành hai unofficial conditions.
 
 Base trỏ tới **cùng per-seed metrics/checkpoints/predictions của official E1E2**; A4 ở main và ablation cũng là cùng artifacts. Không rerun test, thêm seed hoặc tạo một row execution độc lập chỉ vì alias report khác nhau. Tổng matrix vẫn là sáu conditions × ba seeds, không phải tổng số rows xuất hiện trong các bảng.
+
+A3-manual results, if later separately authorized and available for all required seeds, belong in a labelled supplementary table. They are excluded from official aggregates and never fill a missing A3-TI seed. Auxiliary E1-only remains outside the main six-condition table. Report TI fitting updates/countries/exposure/runtime/memory separately; shared classifier protocol does not imply equal total method compute.
 
 ### 6.4. Per-seed và per-class tables
 
@@ -305,6 +315,8 @@ Viết outputs ở staging, chỉ atomic-publish evaluation lock khi coverage/me
 
 ### 8.1. Benchmark-level outputs
 
+For this amendment, the output filenames in the table below are relative to `reports/A3-TI/`; the historical `reports/` authority remains unchanged. The TI reporter additionally writes `textual_inversion_exposure.json` and separate supplementary tables/raw summaries, retaining fixed 1,000-update country metadata, image exposure, final-attempt fitting runtime/peak memory and bundle hash. Label runtime as a lower bound excluding interrupted attempts; do not claim total lifetime fitting cost. Required official raw aggregates never include A3-manual or E1-only.
+
 | Artifact | Nội dung |
 |---|---|
 | `reports/evaluation_support.json` | Real counts, full label space, C_eval(val/test), groups/intersections, per-class supports và split/group hashes |
@@ -339,6 +351,13 @@ Head/medium data giống nhau giữa augmented conditions không buộc scores c
 Không thêm p-values, confidence intervals, AUC, calibration scores, geographic distance hoặc metric khác vào mandatory result set. Không đưa teacher/feature-space scores hoặc semantic QC vào evaluation contract. Các Geo-specific differences với official DiSC-DS được dẫn về E3 Spec, không thay công thức/model sau khi thấy kết quả.
 
 ## 9. Evaluation acceptance criteria
+
+Amendment checks (remain unchecked pending evidence):
+
+- [ ] TI-EVAL01 — Official aliases map to E3-A3-TI/E3-A4-TI, with the exact new shared pool and bundle lineage; A3-manual and E1-only stay supplementary.
+- [ ] TI-EVAL02 — Full three-seed/checkpoint/support/metric rules remain unchanged; no TI fitting or checkpoint selection consumes validation/test outcomes.
+- [ ] TI-EVAL03 — Reports distinguish the combined A2→A3-TI increment, possible future manual→TI comparison, cancelled classifier submission scope and extra TI compute.
+
 
 Các tiêu chí sau là hợp đồng cho implementation, chưa phải kết quả đã kiểm chứng.
 
@@ -379,6 +398,6 @@ Người dùng đã xác nhận cả hai quyết định; không còn pending ev
 
 ### 10.2. Verification khi triển khai
 
-Chưa có trained models, predictions hoặc metrics để chứng minh acceptance criteria. Khi triển khai cần materialize/verify all locks, actual split supports, evaluator ranking/metric conformance, per-seed artifacts và 3-tuning/18-official independent execution accounting. Các E3 snapshot/token/runtime requirements còn thiếu tiếp tục theo E3 Spec mục 13.3, không biến thành metrics mới hoặc yêu cầu sửa prompts trong task này.
+This specification alone supplies no trained-model/prediction/metric evidence; retain the actual history and outstanding verification in tasks.md. Khi triển khai cần materialize/verify all locks, actual split supports, evaluator ranking/metric conformance, per-seed artifacts và 3-tuning/18-official independent execution accounting. Các E3 snapshot/token/runtime requirements còn thiếu tiếp tục theo E3 Spec mục 13.3, không biến thành metrics mới hoặc yêu cầu sửa prompts trong task này.
 
 Tài liệu này đặc tả evaluation/reporting; xem tasks.md cho trạng thái implementation và bằng chứng inference/report thực tế.
