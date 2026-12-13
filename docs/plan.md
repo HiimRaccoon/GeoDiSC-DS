@@ -21,7 +21,7 @@
 
 The user approved the fixed recipe in [A3_TI_DESIGN.md](research/A3_TI_DESIGN.md), with no pilot sweep. T01–T11 below describe the frozen historical implementation; their earlier test counts do not verify this extension. Official A3/A4 become E3-A3-TI/E3-A4-TI. Preserve A3-manual supplementary artifacts and every unchanged E0/E1-only/E1E2/A1/A2 prompt/configuration/result. All E3 classifier jobs remain cancelled; no classifier submission or resubmission is authorized by this amendment.
 
-**Current implementation evidence:** the final-source UIT CPU suite passed 463 tests in 170.52 seconds, including tiny installed CLIP/U-Net CPU gradient-checkpointing integration without downloads/GPU, deterministic recovery, final bundle audits and reporting checks. TI01?TI06 are implementation gates only. Actual country/bundle/pool artifacts and TI07/TI08/G-TI remain open; deployment/submission evidence is recorded separately in tasks.md.
+**Current implementation evidence:** the final-source UIT CPU suite passed 463 tests in 170.52 seconds, including tiny installed CLIP/U-Net CPU gradient-checkpointing integration without downloads/GPU, deterministic recovery, final bundle audits and reporting checks. TI01-TI06 are implementation gates only. Actual country/bundle/pool artifacts and TI07/TI08/G-TI remain open; deployment/submission evidence is recorded separately in tasks.md.
 
 | Step | Files / inputs | Completion criterion and downstream dependency |
 |---|---|---|
