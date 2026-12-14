@@ -45,6 +45,15 @@ The user approved keeping the proposed fixed TI recipe, without a pilot sweep, a
 
 The five preserved reference/A1/mining/A2/A3-manual GPU branches and their CPU dependency jobs are unchanged. Every cancelled E3 classifier job remains cancelled; no classifier is submitted or automatically enabled. TI07/TI08/G-TI and combined scientific acceptance remain open. No quota inspection or dataset modification was performed.
 
+### Authorized recovery submission — 2026-12-14
+
+- Reference-bank job 383623 failed with EDQUOT after 1h22m41s; dependency jobs, including TI preparation 395253, were cancelled. Preserve those failed/cancelled attempts and the bank's staged progress.
+- A small write/fsync probe succeeded before the user-authorized replacement; no quota inspection, image deletion or staging cleanup was performed. This probe does not establish sufficient capacity for the remaining pools.
+- Slurm accepted replacement bank **403893** through the unchanged frozen task/site/latest-predecessor contract. Accepted downstream CPU/GPU pairs are A1 **403894/403895**, mining **403896/403897**, A2 **403898/403899**, and A3-manual **403900/403901**. New TI preparation **403902** waits for mining 403897, then resolves and queues only the needed TI fitting/bundle/generation work. Historical receipts remain unchanged.
+- Actual scheduler observation: bank **PENDING (Priority)**, successors **PENDING (Dependency)**. All five scientific GPU branches request MIG 3g.71gb, eight CPUs/64G and the same three-day limit. TI preparation is CPU-only, four CPUs/32G. These are accepted submissions, not completed artifacts or verified GPU results.
+- Five private recovery tests passed in 2.43s. The submission client avoids repeated hashing of unchanged settled files using device/inode/size/mtime/ctime; newly modified files are re-read and changes during hashing are rejected. Worker/core/configuration bytes are unchanged. The earlier slow client was stopped before sbatch after confirming no new job or unresolved intent; no duplicate submission was made.
+- Every E3 classifier remains cancelled and outside the recovery graph. TI07.G/TI08/G-TI remain open pending actual outputs. No dataset or published scientific artifact was removed or modified.
+
 ## P0 — Contracts, data and metrics (historical frozen implementation)
 
 ### T01 — Bootstrap, configuration and artifact contracts
