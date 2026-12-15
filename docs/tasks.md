@@ -54,6 +54,14 @@ The five preserved reference/A1/mining/A2/A3-manual GPU branches and their CPU d
 - Five private recovery tests passed in 2.43s. The submission client avoids repeated hashing of unchanged settled files using device/inode/size/mtime/ctime; newly modified files are re-read and changes during hashing are rejected. Worker/core/configuration bytes are unchanged. The earlier slow client was stopped before sbatch after confirming no new job or unresolved intent; no duplicate submission was made.
 - Every E3 classifier remains cancelled and outside the recovery graph. TI07.G/TI08/G-TI remain open pending actual outputs. No dataset or published scientific artifact was removed or modified.
 
+### Authorized ENFILE inspection and recovery — 2026-12-15
+
+- Bank 403893 failed after 8h14m52s with `OSError: [Errno 23] Too many open files in system`; the downstream graph was cancelled. Preserve its 2,012 complete ledger records and 2,013 staged image files for deterministic recovery. This failure is distinct from the earlier EDQUOT event.
+- Actual CPU-only compute-node probe **423820** completed exit 0: system file handles 25,120 / 131,072; per-process soft/hard limit 131,072; 256 file open/close iterations retained process FD count 4 to 4. ENFILE was not reproduced at inspection time. The prior responsible process remains unidentified; this probe does not establish that the full SD1.5 provider has no leak. No system limits were changed.
+- Five private recovery tests passed in 5.31s. New immutable receipts use latest bank predecessor 403893 and bind the successful probe. Frozen production source, models, research settings, dataset and published outputs are unchanged; no image/staging deletion or quota inspection occurred.
+- Accepted replacement bank **423851** is **PENDING (Priority)**. A1 CPU/GPU **423852/423853** and mining CPU/GPU **423854/423855** independently wait for bank success. A2 **423856/423857**, A3-manual **423858/423859** and TI preparation **423860** independently wait for mining. All scientific GPU requests retain MIG 3g.71gb, eight CPUs/64G; TI preparation is CPU-only. Slurm resources determine actual overlap; actual locks are still verified before computation.
+- No classifier training or inference is authorized/submitted by this recovery. TI preparation queues only the previously approved token-fitting/bundle/generation work after its real dependencies exist. Scientific completion gates remain open.
+
 ## P0 — Contracts, data and metrics (historical frozen implementation)
 
 ### T01 — Bootstrap, configuration and artifact contracts
