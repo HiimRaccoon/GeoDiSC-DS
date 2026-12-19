@@ -186,7 +186,7 @@ def evaluate(deployment, seed):
 
 
 def report(deployment):
-    _, c, out = context(deployment)
+    private, c, out = context(deployment)
     records = []
     for seed in c['seeds']:
         require_complete(out, f'runs/seed_{seed}/evaluate')
@@ -208,4 +208,4 @@ def report(deployment):
     lines += [f'| {name} | {v["mean_percent"]:.4f} | {v["sample_std_percent"]:.4f} |' for name, v in summary.items()]
     (out / 'report/results.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
     from .accounting import collect
-    collect(out)
+    collect(out, private.get('previous_output_roots', []))

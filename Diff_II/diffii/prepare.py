@@ -61,9 +61,10 @@ def run(deployment):
         if sha(source) != lock['files']['initial_state.pt']:
             raise ValueError('initialization hash mismatch')
         destination = target / f'initial_{seed}.pt'
-        shutil.copyfile(source, destination)
+        if not destination.exists():
+            destination.symlink_to(source.resolve())
         files[destination.name] = sha(destination)
-    # Copy and hash-check the pinned SD snapshot once into the independent project.
+    # Validate the pinned snapshot and share it read-only instead of duplicating GBs.
     source = shared / 'models/sd15'
     model_info = read_json(source / 'model.json')
     if model_info['revision'] != c['sd_revision']:
@@ -73,14 +74,16 @@ def run(deployment):
         if not name.startswith('snapshot/'):
             continue
         origin = source / name
-        destination = out / 'model' / name.removeprefix('snapshot/')
         if sha(origin) != digest:
             raise ValueError('SD snapshot differs')
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if not destination.exists():
-            shutil.copyfile(origin, destination)
-        if sha(destination) != digest:
-            raise ValueError('copied SD snapshot differs')
+    destination = out / 'model'
+    if destination.is_symlink():
+        if destination.resolve() != (source / 'snapshot').resolve():
+            raise ValueError('unexpected shared SD snapshot link')
+    elif destination.exists():
+        raise ValueError('model destination must be a fresh read-only reference')
+    else:
+        destination.symlink_to((source / 'snapshot').resolve(), target_is_directory=True)
     files['e1.csv'] = sha(target / 'e1.csv')
     atomic_json(target / 'lock.json', {'files': files, 'split_lock_sha256': sha(shared / 'splits/lock.json'),
                                      'e1_lock_sha256': sha(shared / 'augmentation/E1/lock.json'),

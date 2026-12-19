@@ -56,3 +56,5 @@ Input is RGB fit 896×384 with ImageNet-mean padding and normalization. FP32, AM
 Primary metric is test Tail Macro-F1. Secondary metrics are Accuracy, Macro-F1, Head and Medium Macro-F1. Also report n_train=1, 2–4, 5–9, 10–19 and tail n_train≥2. Compute class TP/FP/FN using the full 124-way confusion matrix before selecting group classes with test support. Tail contains 27 evaluable classes and 34 test images. The n_train≥2 subset contains 21 classes and 28 images. Report each seed and mean ± sample SD in percent.
 
 Counterpart benchmark execution is deferred. Existing Geo-DiSC-DS generates 864 images and excludes 13 original singletons, so its train pool remains 52 synthetic images smaller. A future group comparison must disclose this difference.
+
+Shared SD weights and classifier initialization files are referenced read-only to avoid duplicating large immutable files. Diff-II writes model updates and outputs only in its independent artifact root.

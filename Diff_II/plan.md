@@ -27,7 +27,7 @@ prepare → concept → invert
 prepare → caption
 invert + caption → generate → pool → train[0–2] → evaluate[0–2] → report
 
-Preparation copies and validates the frozen split, E1 manifest, pinned SD snapshot and initialization states. The independent environment inherits exact installed runtime versions without changing shared packages. Concept learning and captioning may execute concurrently. All three classifier jobs share the same locked synthetic pool. Evaluation uses matching array dependencies and waits for its corresponding training seed.
+Preparation copies and validates the frozen split and E1 manifest, and validates read-only references to the pinned SD snapshot and initialization states. The independent environment inherits exact installed runtime versions without changing shared packages. Concept learning and captioning may execute concurrently. All three classifier jobs share the same locked synthetic pool. Evaluation uses matching array dependencies and waits for its corresponding training seed.
 
 No pilot, dedicated GPU smoke test, overfit analysis or additional comparator run is scheduled. Focused CPU unit tests verify the upstream fixes, Circle calculation, LoRA initialization, budget and grouped metric behavior.
 
@@ -40,3 +40,5 @@ Record each production attempt, successful-stage elapsed time, GPU/MIG identity,
 ## Deployment and publication
 
 Keep all implementation under Diff_II/ in the same GitHub repository. Use an independent UIT project and output namespace, with private paths and environment settings outside Git. Existing benchmark configs and queued jobs remain bound to their existing files. Commit and push scoped code and documentation on docs/diff-ii-benchmark.
+
+Shared SD weights and classifier initialization files are referenced read-only to avoid duplicating large immutable files. Diff-II writes model updates and outputs only in its independent artifact root.

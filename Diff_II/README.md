@@ -43,3 +43,5 @@ The local suffix summary is deterministic extractive summarization of BLIP capti
 A stage completion marker certifies only that stage. Test results require runs/seed_<seed>/evaluation_lock.json. report/summary.json aggregates three completed seeds using sample SD and includes all requested train-frequency groups. No counterpart benchmark is launched.
 
 Each stage records elapsed time, GPU model and peak allocated VRAM. Attempt records and Slurm accounting retain failed or interrupted attempts separately. No UIT duration or result is claimed before observation.
+
+Shared SD weights and classifier initialization files are referenced read-only to avoid duplicating large immutable files. Diff-II writes model updates and outputs only in its independent artifact root.
