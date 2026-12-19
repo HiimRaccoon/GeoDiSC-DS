@@ -2,7 +2,7 @@
 
 ## Observed state
 
-The active v2 production graph was submitted on 20 December 2026, Asia/Saigon, after the user confirmed disk cleanup and instructed execution to resume. The deployed implementation is commit 89f4ab6 on docs/diff-ii-benchmark. Preparation job 470276 was observed RUNNING. Downstream jobs initially wait on their declared dependencies.
+The active v2 production graph was submitted on 20 December 2026, Asia/Saigon, after the user confirmed disk cleanup and instructed execution to resume. The deployed implementation is commit 89f4ab6 on docs/diff-ii-benchmark. Preparation job 470276 completed successfully in 58 seconds with exit code 0. Its completion marker and statistics confirm 21 Circle classes, 19 Gaussian classes, 916 planned synthetic images and 42,407 planned training samples. At the latest inspection, concept and caption were pending resource allocation. Downstream jobs wait on their declared dependencies.
 
 | Stage | Active Slurm ID | Dependency |
 |---|---|---|
