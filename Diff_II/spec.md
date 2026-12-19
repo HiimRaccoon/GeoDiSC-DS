@@ -1,0 +1,19 @@
+# Diff-II trên GeoGuessr — dự thảo chờ duyệt
+
+Đo tác động của việc thay phương pháp tăng dữ liệu tail với classifier cố định. So sánh chính với A4-TI, thêm A3-TI để tách ảnh hưởng Mixup. Cả hai dùng kết quả đã khóa. Không sửa hoặc import pipeline Geo-DiSC-DS.
+
+## Phạm vi và dữ liệu
+Split seed 42, 39,978/5,007/5,012. classes.csv là thống kê, ngân sách dự kiến theo chính sách, không dùng để chọn ảnh. Chỉ dùng manifest train thật cho học concept, caption, inversion, chọn cặp và sinh. Tách riêng kiểm toán giao nhau theo ID, pixel hash và duplicate group. Không cho các khâu sinh đọc val/test.
+Đề xuất học chung 124 lớp từ train thật như bài toán long-tail. 19 lớp n=1 chỉ góp vào học chung và classifier, không tạo inversion hoặc ảnh cho chúng. Head nguyên bản, medium tái dùng E1 đến 100/lớp. Chỉ 21 lớp có 2≤n<20 được sinh 4n ảnh mỗi lớp. 210 nguồn, 1,135 cặp khả dĩ, 840 đầu ra dùng chung ba seed. Tổng train 39,978 + 1,513 + 840 = 42,331.
+
+## Thuật toán đề xuất
+- SD 1.5 cùng revision 451f4fe16113bff5a5d2269ed5ad43b0592e9a14. Một token 768 chiều mỗi lớp, init ID 42170 theo Diff-Mix. Prompt "a photo of a <country_token> street scene". Học đồng thời token và LoRA rank 10 ở self/cross attention của U-Net. Đóng băng VAE, trọng số gốc, text encoder ngoài token mới. DDPM epsilon MSE. AdamW, LR cả hai 5e-5, WD .01, constant, warmup 0, FP16 mixed, batch hiệu dụng 2 trên 1 GPU, 35,000 updates, seed 42, lấy mẫu có hoàn lại trọng số mỗi ảnh 1/n. Lưu mỗi 5,000, dùng bản cuối. Theo Diff-Mix imbalanced, chưa xác nhận số GPU thực tế để suy ra batch gốc.
+- Thay crop vuông 224 khi học, resize vuông 512 khi invert bằng fit giữ tỷ lệ vào 896×384, padding phản chiếu đối xứng và lưu box. Không lật, xoay. 210 ảnh đều 1536×662 nên cùng box. Nếu khác resolution, cùng canvas, yêu cầu box tương thích trước khi ghép, dừng nếu không đủ cặp. Bỏ pad trước lưu. Không khôi phục giả chi tiết bằng upscale.
+- VAE mean × .18215, DDIMInverseScheduler 25 bước CFG 1, prompt cơ bản, lưu latent [4,48,112] theo class_id và image_id. Dùng appendix A.4 thay mặc định 200.
+- Lấy đều cặp không thứ tự cùng lớp, khác ảnh và duplicate group, cho phép tái dùng cặp giữa các lần sinh. Góc θ giữa hai latent trải phẳng. λ đều trên [0,2π/θ). Z = [sin((1+λ)θ) I₁ − sin(λθ) I₂]/sin θ. Tính FP32, clamp cosine, chặn norm 0, sin gần 0 hoặc NaN, báo lỗi nếu không còn cặp. Không thay bằng noise. Ghi nguồn, seed, λ, θ, prompt, hashes.
+- DDIM 25 bước CFG 7.5, eta 0, negative rỗng. Theo điều kiện code strength=1, 25 bước đều có suffix dù mô tả §3.3 cho cách hiểu ngược lại. BLIP-caption trên train thật, tóm tắt cục bộ tối đa 10 suffix cảnh phổ biến không nêu country, đóng băng trước sinh, lấy đều một suffix mỗi ảnh. Đây là thay đổi so với GPT-4-turbo. Không thêm CADS, CCFG hoặc Mixup. Seed sinh gốc đề xuất 42, RNG riêng theo lớp và slot.
+- Không dùng cơ chế thay mẫu 0.5 hay sinh 5n ảnh như paper. Dùng tập nối cố định để so cùng budget từng lớp.
+
+## Đánh giá
+EfficientNet-B0 ImageNet1K V1 fine-tune toàn bộ, 124 logits dropout .2. Dùng init đã lưu từng seed 42/123/2026. RGB fit 896×384 pad ImageNet mean, normalize. FP32, AMP/TF32 off, CE không weighting/smoothing, AdamW LR .0003 WD .0001, batch 128, warmup 1 epoch từ 0.1×, cosine theo update đến 1e-6. Train đủ 20 epoch, chọn overall val Macro-F1 cao nhất, hòa lấy sớm nhất. Test một lần sau khi khóa.
+Báo cáo % từng seed và mean ± sample SD, delta ghép seed. Primary Tail Macro-F1, thêm Accuracy, Macro-F1, Head, Medium, n=1/2–4/5–9/10–19 và tail 2–19. Tính TP/FP/FN trên toàn test 124 nhãn trước khi lấy trung bình các lớp có support trong nhóm. Dùng predictions hoặc confusion matrix có khóa. Không suy ra nhóm từ số tổng hợp. 27 lớp tail có support trên 34 ảnh, 21 lớp chung có 28 ảnh. Geo có thêm 24 ảnh train synthetic ngoài nhóm chung, do đó so nhóm chung chưa loại hết khác biệt tập train.
