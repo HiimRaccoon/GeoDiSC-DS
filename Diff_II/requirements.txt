@@ -1,0 +1,10 @@
+# Use the verified classifier runtime to preserve numerical compatibility.
+# The independent venv inherits these existing packages without modifying them.
+torch==2.15.0
+torchvision==0.29.2
+diffusers==0.43.0
+transformers==5.23.0
+accelerate==1.15.0
+Pillow
+numpy
+safetensors

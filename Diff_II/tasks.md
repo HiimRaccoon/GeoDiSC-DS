@@ -1,9 +1,19 @@
-# Công việc sau duyệt
-- [ ] T01 Khóa input và môi trường. Kiểm tra toàn bộ 124 dòng classes.csv, từ chối split sai và nguồn synthetic.
-- [ ] T02 Sau T01, kiểm tra chỉ token mới và LoRA thay đổi, resume giữ RNG và sampler.
-- [ ] T03 Sau T01, khóa suffix bank và nguồn caption train-only.
-- [ ] T04 Sau T02, kiểm 210 inversion và round-trip hình học, đối chiếu scheduler.
-- [ ] T05 Sau T03/T04, kiểm công thức A5, cặp khác ID cùng lớp, góc suy biến, San Marino chỉ 1 cặp, không có n=1, đủ 840 ảnh và resume không trùng.
-- [ ] T06 Sau T01, xác minh classifier độc lập khớp preprocessing, init, lịch LR, chọn epoch và metric kể cả FP từ ngoài nhóm.
-- [ ] T07 Sau T05/T06, khóa train 42,331, train và infer cho 3 seed, kiểm evaluation locks.
-- [ ] T08 Sau T07, so nhóm chung và toàn tail, kiểm số liệu từng seed, sample SD và chi phí, nêu dữ liệu đối chứng còn thiếu.
+# Diff-II implementation and execution ledger
+
+User approval on 19 December 2026 covers the full configuration and production execution through three classifier seeds. Gaussian generation for every n_train=1 class supersedes the earlier exclusion. No pilot, dedicated GPU smoke test, overfit analysis or additional benchmark run.
+
+- [x] T01 Update README, spec, plan, per-class policy and task ledger to 916 synthetic and 42,407 train images.
+- [x] T02 Implement independent frozen-input preparation and train-only concept/generation readers.
+- [x] T03 Implement joint 124-token TI and rank-10 shared U-Net LoRA with checkpoint resume.
+- [x] T04 Implement train-only BLIP captions and local suffix summary.
+- [x] T05 Implement 210 DDIM inversions, distinct same-country Circle Interpolation and Gaussian generation for all 19 train-singleton classes.
+- [x] T06 Correct embedding restoration and pixel postprocessing.
+- [x] T07 Vendor fixed classifier training core and geometry, reuse initialization states and implement three-seed evaluation/aggregation.
+- [x] T08 Implement idempotent Slurm graph submission with per-stage receipts and matching inference dependencies.
+- [x] T09 Pass focused local CPU tests for both upstream corrections, budget, Circle, LoRA and support-aware group metrics. Eight tests passed.
+- [ ] T10 Deploy isolated source/environment, verify target-runtime imports/tests and submit the production graph.
+- [ ] T11 Complete concept, caption, inversion, generation and pool stages with 916 synthetic and 42,407 training images.
+- [ ] T12 Complete train/evaluate for 42,123,2026 and publish evaluation locks.
+- [ ] T13 Publish per-seed and mean ± sample SD results, frequency subgroups and observed compute cost.
+
+A checked implementation task establishes source implementation and the listed tests. It does not establish real-provider completion or classifier results. Job IDs and current observed state belong in execution.md after submission.

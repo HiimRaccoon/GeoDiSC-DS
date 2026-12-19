@@ -1,0 +1,20 @@
+{
+  "images.py": {
+    "source": "src/geobench/images.py",
+    "source_commit": "7843ca0",
+    "source_sha256": "1b84fdc4bef80744981c30653123ac38a56f76a3a345efd486b6c75cc63b4afa",
+    "copy_sha256": "98766bcfc38c0e9e274cb0d3b4b27927d2afd69c71ceab8174fdcab79ba0fe6a"
+  },
+  "metrics.py": {
+    "source": "src/geobench/metrics.py",
+    "source_commit": "7843ca0",
+    "source_sha256": "e0907bb9604083ab4a4ad7eaa7f2a7810c7ce5f35c44c5e7db742cc985ba0a0f",
+    "copy_sha256": "789bf233d446bf5248ed9ceae5d3d187b04dcdcb6354b921e35d0f28aee453ec"
+  },
+  "training_core.py": {
+    "source": "src/geobench/training.py",
+    "source_commit": "7843ca0",
+    "source_sha256": "264843f61fda024dbd76958e421d1210ed5abbdb6ebf68bb9bb23832d5f2072a",
+    "copy_sha256": "781a23f086de93643a8774a308974a4406493af352be4d8f40abcb6a4a70f529"
+  }
+}

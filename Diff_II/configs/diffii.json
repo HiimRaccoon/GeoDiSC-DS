@@ -1,0 +1,68 @@
+{
+  "method": "Diff-II-GeoGuessr",
+  "schema": 1,
+  "sd_revision": "451f4fe16113bff5a5d2269ed5ad43b0592e9a14",
+  "canvas_wh": [
+    896,
+    384
+  ],
+  "seed": 42,
+  "concept": {
+    "classes": 124,
+    "steps": 35000,
+    "batch_size": 2,
+    "rank": 10,
+    "learning_rate": 0.00005,
+    "ti_learning_rate": 0.00005,
+    "weight_decay": 0.01,
+    "betas": [
+      0.9,
+      0.999
+    ],
+    "eps": 1e-8,
+    "max_lora_grad_norm": 1,
+    "checkpoint_steps": 5000,
+    "initializer_token_id": 42170,
+    "precision": "fp16-mixed",
+    "sampler": "per-image inverse class frequency",
+    "prompt": "a photo of a {token} street scene"
+  },
+  "inversion": {
+    "steps": 25,
+    "guidance_scale": 1,
+    "vae": "posterior_mean"
+  },
+  "generation": {
+    "steps": 25,
+    "guidance_scale": 7.5,
+    "strength": 1,
+    "eta": 0,
+    "images_per_train": 4,
+    "singletons": "standard_gaussian",
+    "circle_n_train": [
+      2,
+      19
+    ],
+    "negative_prompt": "",
+    "precision": "fp16",
+    "suffixes": 10
+  },
+  "caption": {
+    "model": "Salesforce/blip-image-captioning-base",
+    "batch_size": 8
+  },
+  "seeds": [
+    42,
+    123,
+    2026
+  ],
+  "expected": {
+    "gaussian_classes": 19,
+    "circle_classes": 21,
+    "gaussian_images": 76,
+    "circle_images": 840,
+    "synthetic_images": 916,
+    "e1_images": 1513,
+    "train_images": 42407
+  }
+}

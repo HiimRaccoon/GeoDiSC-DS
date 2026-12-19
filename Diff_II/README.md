@@ -1,20 +1,45 @@
-# Diff-II benchmark on GeoGuessr
+# Independent Diff-II benchmark on GeoGuessr
 
-These documents describe a proposed independent benchmark. The design and adaptations await user approval. Publishing these drafts does not authorize implementation or job submission.
+The user approved this implementation on 19 December 2026, including Section 4.2 Gaussian generation for every class with one train image. Publication is authorized. Production execution covers one synthetic dataset and classifier seeds 42, 123 and 2026. Additional comparison runs, pilots, dedicated GPU smoke tests and overfit analysis are deferred.
 
-Read in this order.
+Read [spec.md](spec.md), [plan.md](plan.md), [classes.csv](classes.csv) and [tasks.md](tasks.md), in that order. [NOTICE.md](NOTICE.md) records the independent classifier source copies.
 
-1. [spec.md](spec.md) defines the pipeline, data boundaries, classifier protocol and evaluation.
-2. [plan.md](plan.md) lists source references, proposed hyperparameters, adaptations and aggregate class counts.
-3. [classes.csv](classes.csv) records all 124 classes, split counts, eligible pairs and synthetic budgets.
-4. [tasks.md](tasks.md) lists implementation dependencies and verification work after approval.
+## Approved data policy
 
-The benchmark uses the existing frozen split. Diff-II augmentation is limited to classes with 2 <= n_train < 20. The proposed budget is 840 images across 21 classes. Singleton train classes receive no Diff-II synthetic images.
+- Preserve 39,978 train, 5,007 validation and 5,012 test images.
+- Train 124 country tokens and one shared U-Net LoRA on real train only.
+- Generate 840 images for 21 classes with 2–19 train images using distinct same-class Circle Interpolation pairs.
+- Generate 76 images for all 19 classes with one train image from standard Gaussian latent noise, including the 13 original-dataset singleton classes.
+- Generate 4n images per tail class. Keep the existing 1,513 E1 medium images and head policy.
+- Train on 42,407 images. Reuse the same 916 synthetic images across the three classifier seeds.
 
-This folder hosts benchmark documentation within the GeoDiSC-DS repository. The proposed Diff-II runtime, configuration, environment and outputs remain independent of existing experiment pipelines.
+## Execution
 
-Open design choices include 896x384 diffusion geometry, local suffix summarization, joint concept learning over 124 classes and the source-code interpretation of the long-tail denoising prompt schedule. These are proposals requiring review.
+The independent package imports no geobench package. Its private deployment JSON supplies dataset_root, shared_artifacts, output_root, python, caption_model, run_id and slurm settings. Absolute deployment paths and credentials stay outside Git.
 
-The class counts were read from the existing split on 19 December 2026. They are descriptive metadata. Training and generation must use verified train-only manifests. The CSV contains counts, not source image paths or credentials.
+Run from this folder with the independent environment on PYTHONPATH.
 
-No experiment code, generated images, checkpoints, deployment configuration or credentials are included.
+```bash
+python -m unittest discover -s tests -v
+python scripts/submit.py --deployment /path/to/private/deployment.json
+```
+
+The production graph runs prepare, concept and caption learning, inversion, generation, pool preparation, train[0–2], evaluate[0–2] and report. The submitter saves each intent and receipt. It refuses to repeat an uncertain sbatch submission until the prior outcome has been reconciled.
+
+The worker never modifies existing Geo-DiSC-DS source, configs, jobs or artifacts. Its pinned input snapshots, LoRA, tokens, inversion pool, synthetic images, checkpoints, logs and reports use an independent artifact root.
+
+## Corrections and adaptations
+
+Embedding restore adds tokens once, validates mapping and shapes, accepts both [768] and [1,768] vectors and copies values to the embedding table device and dtype without altering pretrained rows. Pixel conversion maps VAE [-1,1] output to uint8 exactly once.
+
+The approved diffusion canvas is 896×384 with aspect-preserving resize and reflection padding. For the current Circle Interpolation set, all 210 source images are 1536×662. The crop box must match for each pair. No flip or rotation is used.
+
+Long-tail denoising follows the official source-code interpretation of strength=1, with the suffixed prompt throughout all 25 steps. The paper describes its stage boundary differently. Inversion uses the appendix's 25 steps rather than the source default of 200.
+
+The local suffix summary is deterministic extractive summarization of BLIP captions. It removes explicit country names and retains up to ten frequent complete descriptions. It uses real train images only.
+
+## Results and costs
+
+A stage completion marker certifies only that stage. Test results require runs/seed_<seed>/evaluation_lock.json. report/summary.json aggregates three completed seeds using sample SD and includes all requested train-frequency groups. No counterpart benchmark is launched.
+
+Each stage records elapsed time, GPU model and peak allocated VRAM. Attempt records and Slurm accounting retain failed or interrupted attempts separately. No UIT duration or result is claimed before observation.
