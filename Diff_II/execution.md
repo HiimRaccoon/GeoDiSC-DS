@@ -2,19 +2,21 @@
 
 ## Observed state
 
-The production graph was submitted on 20 December 2026, Asia/Saigon, after the user's 19 December approval. The deployed implementation is commit fae2292 on docs/diff-ii-benchmark. At the first queue inspection, prepare was pending Priority and every downstream job was pending its declared dependency.
+The active v2 production graph was submitted on 20 December 2026, Asia/Saigon, after the user confirmed disk cleanup and instructed execution to resume. The deployed implementation is commit 89f4ab6 on docs/diff-ii-benchmark. Preparation job 470276 was observed RUNNING. Downstream jobs initially wait on their declared dependencies.
 
-| Stage | Slurm ID | Dependency |
+| Stage | Active Slurm ID | Dependency |
 |---|---|---|
-| prepare | 470257 | None |
-| concept | 470258 | afterok prepare |
-| caption | 470259 | afterok prepare |
-| invert | 470260 | afterok concept |
-| generate | 470261 | afterok invert and caption |
-| pool | 470262 | afterok generate |
-| train | 470263_[0-2] | afterok pool |
-| evaluate | 470264_[0-2] | aftercorr train |
-| report | 470265 | afterok evaluate array |
+| prepare | 470276 | None |
+| concept | 470277 | afterok prepare |
+| caption | 470278 | afterok prepare |
+| invert | 470279 | afterok concept |
+| generate | 470280 | afterok invert and caption |
+| pool | 470281 | afterok generate |
+| train | 470282_[0-2] | afterok pool |
+| evaluate | 470283_[0-2] | aftercorr train |
+| report | 470284 | afterok evaluate array |
+
+The v1 preparation job 470257 failed while copying immutable SD weights with Disk quota exceeded. Its dependent jobs 470258?470265 were canceled before execution. Only this run's partial model and initialization copies were removed. Recovery uses verified read-only references to the shared SD snapshot and classifier initialization states. The user paused submission while cleaning storage, then explicitly resumed it. All scientific hyperparameters and the 916-image budget remain unchanged. Accounting includes the failed v1 attempt. The v1 graph is superseded and must not be resubmitted.
 
 Array index 0 maps to seed 42, index 1 to 123 and index 2 to 2026. No additional comparator, pilot, dedicated GPU smoke test or overfit run was submitted.
 
@@ -27,7 +29,7 @@ Array index 0 maps to seed 42, index 1 to 123 and index 2 to 2026. No additional
 - The local source and the deployed source binding have the same SHA-256 digest over the sorted source-file hash map.
 
 ```
-b1eca8a57fb25e4653a016f7f1b21fab3be0ec6ebd947622e7f65608bed033d9
+0fadfef9c543ae3e1ae6f84d6bc24b31dd7eba89599f48aca196abef6ecc2f2c
 ```
 
 The digest covers diffii/*.py, scripts/*.py, scripts/*.sbatch and configs/*.json. Private deployment paths, credentials and dispatch receipts are not published.

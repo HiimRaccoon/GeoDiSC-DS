@@ -4,6 +4,8 @@ The user approved this implementation on 19 December 2026, including Section 4.2
 
 Read [spec.md](spec.md), [plan.md](plan.md), [classes.csv](classes.csv) and [tasks.md](tasks.md), in that order. [NOTICE.md](NOTICE.md) records the independent classifier source copies.
 
+See [execution.md](execution.md) for the active production graph, recovery history and deployed source binding.
+
 ## Approved data policy
 
 - Preserve 39,978 train, 5,007 validation and 5,012 test images.
